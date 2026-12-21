@@ -91,7 +91,10 @@ def test_waste_rule_requires_same_next_tool(steps):
     s = (steps().chat().tool("a", "notfound").chat().tool("b", "ok")   # switched tool: productive
          .chat().tool("c", "timeout").chat().tool("c", "ok").answer().done())
     w = waste_calls(s)
-    assert [x.span_id for x in w] == [s[4].span_id]
+    # s = c0 t1(a:notfound) c2 t3(b:ok) c4 t5(c:timeout) c6 t7(c:ok) c8.
+    # c2 is followed by a different tool (productive); c4 follows an ok call;
+    # c6 sits between a failed c and the retry of c: the only waste turn (spec 6.8).
+    assert [x.span_id for x in w] == [s[6].span_id]
 
 
 def test_broken_run_is_all_failure(steps):
