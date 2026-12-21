@@ -377,7 +377,9 @@ class Parline:
         if self._regressions is not None and record.cost_actual is not None:
             regression = self._regressions.observe(record)
             if regression is not None:
-                record.regression = regression.change
+                # an infinite rise (nothing succeeded) is not JSON: keep it in the issue only
+                record.regression = regression.change if math.isfinite(regression.change) else None
+                record.extra["regression_baseline"] = regression.baseline
                 events.append(regression_event(regression, trace_id, sid))
 
         with self._lock:
@@ -407,8 +409,15 @@ class Parline:
                 end: float, dropped: int) -> RunRecord:
         release, environment = _release_env(attrs)
         tools = [s for s in steps if s.kind == "tool"]
+        chats = [s for s in steps if s.kind == "chat"]
+        marks = [s.mark for s in chats if s.mark is not None]
+        models = Counter(m.model_id for m in marks)
         extra: dict[str, Any] = {
             "terminal": path.terminal,
+            "tokens_in": sum(s.tokens_in for s in chats),
+            "tokens_out": sum(s.tokens_out for s in chats),
+            "model_id": models.most_common(1)[0][0] if models else None,
+            "prices_asof": marks[0].asof if marks else None,
             "model_calls": ledger.priced_calls + ledger.unpriced_calls,
             "unpriced_calls": ledger.unpriced_calls,
             "waste_calls": ledger.waste_calls,
@@ -525,13 +534,7 @@ class Parline:
 
 # ================================================================ helpers
 def _make_watch(cfg: ParlineConfig) -> RegressionWatch | None:
-    if not cfg.regression.enabled:
-        return None
-    try:
-        return RegressionWatch(cfg.regression)
-    except NotImplementedError:               # build step 7 not reached yet: run without it
-        log.info("parline: Spend Regression detector not available; continuing without it")
-        return None
+    return RegressionWatch(cfg.regression) if cfg.regression.enabled else None
 
 
 def _is_clean(path: PathResult, ledger: Ledger) -> bool:

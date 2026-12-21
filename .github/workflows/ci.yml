@@ -14,5 +14,7 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: pip install -e ".[dev]"
       - run: ruff check src agents tests sim
+      - run: mypy
       - run: pytest -q
+      - run: python sim/detector_power.py --trials 40 --runs 40   # false alarms must stay <= 5%
       # Network is never used in tests: the snapshot and in-memory transports cover everything.

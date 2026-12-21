@@ -45,7 +45,12 @@ def percentile(sorted_values: Sequence[float], q: float) -> float:
     pos = (len(sorted_values) - 1) * min(1.0, max(0.0, q))
     lo = math.floor(pos)
     hi = min(lo + 1, len(sorted_values) - 1)
-    return sorted_values[lo] + (sorted_values[hi] - sorted_values[lo]) * (pos - lo)
+    a, b = sorted_values[lo], sorted_values[hi]
+    if pos == lo or a == b:            # exact rank or equal ends (keeps ±inf from turning nan)
+        return a
+    if math.isinf(b):                  # interpolating towards +inf (a regression's "no successes")
+        return b
+    return a + (b - a) * (pos - lo)
 
 
 def bootstrap_ci(values: Sequence[float], stat: str = "median", b: int = 400,

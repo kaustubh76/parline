@@ -73,7 +73,8 @@ def pct(change: float) -> str:
     """``+37%``; ``+∞%`` when the after-value is infinite (no successes at all)."""
     if math.isinf(change):
         return "+\u221e%" if change > 0 else "\u2212\u221e%"
-    return f"{change * 100:+.0f}%"
+    text = f"{change * 100:+.0f}%"
+    return text.replace("-", _MINUS, 1) if text.startswith("-") else text
 
 
 def _base_tags(rec: RunRecord) -> dict[str, str]:

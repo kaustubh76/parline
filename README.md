@@ -2,118 +2,172 @@
 
 **What should this agent run have cost, and where did the rest go?**
 
-Parline is a `before_send_span` hook for Sentry Agent Tracing. For every agent
-run it adds:
-
-- **market marks** on each model call: what those exact tokens cost at the
-  median host, at the best host, and what you actually paid;
-- **par**: what a clean run of this agent on this task costs, learned from its
-  own healthy runs, with a 90% interval;
-- **a shortfall ledger** that splits `actual − par` exactly into failure, waste,
-  detour, bloat and provider;
-- **a path verdict**: what the run did, with failures Sentry marks as ok
-  (a tool that returned `{"message": "Not Found"}` with status 200);
-- **issues**: Blind spend, Over par, and a per-release **Spend Regression**.
+Sentry Agent Tracing shows what an agent run cost. Parline adds what it *should* have
+cost and which span the rest of the money went to. It is a `before_send_span` hook for
+the Sentry Python SDK 3.x: no server, no database, no extra service, one line to enable.
 
 ```python
 import sentry_sdk
 from parline import Parline
 
-sentry_sdk.init(dsn=..., traces_sample_rate=1.0, before_send_span=Parline())
+sentry_sdk.init(dsn=..., release="my-agent@1.4.0", traces_sample_rate=1.0,
+                before_send_span=Parline())
 ```
 
-> **This is a skeleton.** Contracts (`conventions.py`, `config.py`, `types.py`),
-> the agent's prompts and questions, the test fixtures and the full test suite are
-> written. Everything else raises `NotImplementedError` with a docstring that says
-> exactly what to build and which spec section defines it. The full build plan is
-> [`docs/PARLINE_BUILD_SPEC.md`](docs/PARLINE_BUILD_SPEC.md).
+Then label each run with its task class so par compares like with like:
 
-## State of the skeleton
+```python
+with sentry_sdk.start_span(name="invoke_agent scout", attributes={
+        "sentry.op": "gen_ai.invoke_agent", "gen_ai.agent.name": "scout",
+        "parline.task": "release_lookup"}):
+    ...
+```
 
-| | Count | State |
-|---|---|---|
-| Contract tests (`tests/unit/test_conventions.py`) | 6 | **pass** now; must keep passing |
-| Unit tests | 140 | red: `NotImplementedError` only |
-| Property tests (seeded, 3 × 500 cases) | 1,500 | red: `NotImplementedError` only |
-| Integration tests (real `sentry_sdk` 3.1, in-memory transport) | 13 | red: `NotImplementedError` only |
+For every agent run Parline adds:
 
-Every red test fails with `NotImplementedError` and nothing else (checked).
-A test that fails any other way is a bug in the skeleton: fix the test first.
+- **market marks** on each model call: what those exact tokens cost at the median host,
+  at the cheapest host, and what you actually paid (billed, or the serving host's price);
+- **par**: what a clean run of this agent on this task costs, learned from its own healthy
+  runs, with a 90% bootstrap interval;
+- **a shortfall ledger** that splits `actual − par` *exactly* into `failure`, `waste`,
+  `detour`, `bloat` and `provider`, and names the span carrying most of the excess;
+- **a path verdict**: what the run did, including failures Sentry records as successes
+  (a tool that returned `{"message": "Not Found"}` with span status ok);
+- **issues**: *Blind spend* (a failed run that spent money), *Over par* (≥ 2× a firm par),
+  and a per-release **Spend Regression** on spend per *successful* run.
 
-## Build order (each step ends with its tests green)
+Everything is deterministic: no LLM judge (ADR-0003), and every number can be recomputed
+from the spans and the dated price snapshot. The full design is
+[`docs/PARLINE_BUILD_SPEC.md`](docs/PARLINE_BUILD_SPEC.md); decisions are in
+[`docs/adr/`](docs/adr/).
 
-| Step | Module(s) | Tests that go green | Spec |
+## Quick start
+
+```bash
+python -m venv .venv && . .venv/bin/activate      # Python 3.10+
+make setup                                         # editable install + dev tools
+make test                                          # 1,885 tests, no network
+make offline                                       # demo agent, scripted model + fake GitHub
+python -m parline.report.cli statement --jsonl out/offline/runs.jsonl \
+       --from repo-scout@v1 --to repo-scout@v3     # synthetic numbers: wiring check only
+```
+
+With real services (`cp .env.example .env` and fill in `SENTRY_DSN`, `LLM_API_KEY`,
+`GITHUB_TOKEN`):
+
+```bash
+python tools/sentry_spike.py   # once: verify Sentry stores/queries parline.* (spec §11)
+make pilot                     # 12 runs per release
+make collect                   # 40 runs per release: the data for the write-up
+make statement hosts
+```
+
+## What lands in Sentry
+
+| Span | Attributes (full table: spec §5.2–5.4) |
+|---|---|
+| model (`gen_ai.chat`) | `parline.priced`, `parline.model_id`, `parline.match`, `parline.cost.mid`, `parline.cost.best`, `parline.best_host`(`.quantization`), `parline.cost.paid`(`_basis`), `parline.host`, `parline.provider_gap`, `parline.mark.asof`, `parline.hosts` |
+| tool (`gen_ai.execute_tool`) | `parline.outcome` (`ok`, `empty`, `notfound`, `ratelimit`, `denied`, `invalid`, `timeout`, `error`), `parline.failed` |
+| agent (`gen_ai.invoke_agent`) | `parline.verdict`, `parline.cost.actual`, `parline.par`(`.lo`/`.hi`/`.n`/`.provisional`), `parline.over_par.usd`, `parline.c.{failure,waste,detour,bloat,provider}`, `parline.dominant`, `parline.top_span`, `parline.ratio`, `parline.efficiency`, `parline.path.*`, `parline.hidden_tool_failures`, `parline.conversation.*` |
+
+Explore → Spans, `span.op:gen_ai.invoke_agent`: `sum(parline.over_par.usd)` grouped by
+`parline.dominant`; `avg(parline.efficiency)` grouped by `release`; `count()` grouped by
+`parline.verdict`. Issues: `logger:parline`. Dashboard and alert recipes: spec §13.
+
+**Sentry's own cost fields are left alone by default** (`write_cost="billed_only"`,
+ADR-0004): `gen_ai.cost.*` is written only from a real provider bill. `write_cost="market"`
+also fills them with the labelled market-equivalent price for models Sentry cannot price
+(local, renamed, self-hosted). `"never"` writes nothing.
+
+## Configuration
+
+`Parline(**overrides)` accepts any `ParlineConfig` field (`src/parline/config.py`):
+
+```python
+Parline(evidence={"repo-scout": {"get_latest_release"}},   # tools whose success must back an answer
+        write_cost="billed_only", over_par_issue_ratio=2.0,
+        par=ParConfig(pinned={"scout/release_lookup": {"cost": 0.002, "calls": 3}}))
+```
+
+State (par book, regression watch, price cache, run log) lives under `out/` and is written
+atomically; a torn file is quarantined, never fatal. Call `hook.flush()` at exit.
+
+## Reports
+
+```
+parline statement --jsonl out/runs.jsonl --from A --to B [--fail-above 0.15]   # exit 3 = CI gate
+parline hosts     --jsonl out/runs.jsonl                                       # host scorecard
+parline par       --path out/par.json                                          # the par book
+parline prices    --refresh qwen/qwen3.8-27b                                   # live price cache
+```
+
+The statement gives runs, success, spend, **spend per success** with a 90% bootstrap
+interval, over-par excess, blind share and the shortfall per run, overall and per task.
+Every % change carries its interval and every number its sample size.
+
+## Detector behaviour
+
+Spend Regression fires when the 90% interval of the change in spend per success sits
+entirely above +15% (Sentry's endpoint-regression threshold), first at 30 runs of a new
+release, then every 10. Measured with `make sim` (the real `RegressionWatch`, 200 trials,
+40 runs per release; ADR-0005):
+
+| Scenario | True change | Fired: final config (first look 30, then every 10) | Fired: prototype config (first look 8, then every 4) |
 |---|---|---|---|
-| 0 | none (Sentry spike) | `integration::test_sdk_delivers_children_first_and_keeps_edits` is the check, once the hook exists | 11 |
-| 1 | `store.py` | `test_store_and_report::test_store_*`, `test_append_jsonl`, `test_corrupt_*` | 4.5 |
-| 2 | `path/classify.py` | `test_classify.py` (69) | 6.1–6.2 |
-| 2 | `path/signature.py`, `path/motifs.py` | `test_path.py` (20), property: signature + verdict (1,000) | 6.3–6.4 |
-| 3 | `pricing/feed.py`, `resolve.py`, `mark.py` | `test_pricing.py` (20) | 5.7, 6.5–6.6 |
-| 4 | `accounting/par.py`, `ledger.py` | `test_accounting.py` (16), property: ledger identity (500) | 6.7–6.8 |
-| 5 | `detect/issues.py`, `hook.py` | `test_detect.py` issue contracts, `integration/test_hook.py` (13) | 4.2–4.4, 5 |
-| 6 | `agents/repo_scout/*` | `make offline` runs clean; then `make pilot` | 8 |
-| 7 | `detect/regression.py`, `report/*`, `sim/` | `test_detect.py` watch tests, `test_cli_gate_exit_code`, `make sim` | 6.9–6.10, App. B |
+| none | +0% per success | 1.0% | 2.0% |
+| +10% per run | +10% per success | 4.0% | 10.0% |
+| +30% per success | +30% per success | 29.0% | 38.5% |
+| success 75% -> 50% | +50% per success | 46.5% | 60.0% |
+| +50% per run | +50% per success | 64.0% | 73.5% |
 
-Cut line (spec 10): if Thursday 24 Dec 21:00 IST arrives with step 5 red,
-drop the regression detector and ship path + ledger + issues.
+Setup: 200 trials per scenario, 40 runs per release, cost lognormal σ=0.35, baseline success 75%, fire when the 90% lower bound > +15% (B=600).
+
+Read: false alarms are rare; detection at 40 runs per release is reliable only for large
+changes. More runs per release is the remedy. Thresholds are not tuned on the demo data.
+
+## Engineering guarantees
+
+- The hook **never raises and never corrupts a span**: writes are applied in one update at
+  the end; any internal error leaves the span exactly as it arrived (logged once per type).
+- **No re-entrancy deadlock**: spans created while Parline works pass straight through
+  (thread-local guard); the lock never covers pricing, I/O or `capture_event`.
+- **No stray spans**: live price fetches call the HTTP transport directly on a worker
+  thread inside an isolated scope (tested: zero `openrouter` spans during a run).
+- **Bounded memory**: 2,000 traces, 5,000 conversations, 1,000 steps per trace.
+- **Never invents a cost**: unknown models stay `unpriced`; the resolver refuses
+  cross-size matches (property-tested over every sized catalog id) and bare family names.
+- Facts about SDK 3.1 the design relies on are measured, not assumed (ADR-0001).
 
 ## Layout
 
 ```
-src/parline/
-  conventions.py   every attribute/op name and vocabulary         COMPLETE
-  config.py        ParlineConfig, defaults from spec section 7    COMPLETE
-  types.py         Step, Venue, Quote, Match, Mark, PathResult,
-                   Par, Ledger, Regression, RunRecord             COMPLETE
-  store.py         atomic JSON / JSONL persistence
-  path/            classify · signature · motifs
-  pricing/         feed · resolve · mark
-  accounting/      par · ledger
-  detect/          issues · regression
-  hook.py          Parline (before_send_span)
-  report/          statement · hosts · cli
-  data/snapshot.json   real OpenRouter prices, 2026-12-20T11:06:43Z
-agents/repo_scout/ prompts.py + questions.py COMPLETE; tools · llm · agent · run · offline
-sim/               detector_power.py
-tests/             conftest.py COMPLETE (span builders, Steps, CaptureTransport)
-                   unit · property · integration · fixtures
-tools/             make_fixture_runs.py (regenerates the synthetic statement fixture)
-docs/              PARLINE_BUILD_SPEC.md · adr/0001–0005
+src/parline/      conventions · config · types · store · hook
+  path/           classify (tool outcomes) · signature · motifs
+  pricing/        feed (snapshot/live) · resolve · mark
+  accounting/     par · ledger
+  detect/         issues · regression
+  report/         statement · hosts · cli
+agents/repo_scout/  the demo agent (v1 → v3), offline fixtures, grader
+sim/              detector false-alarm / power simulation
+tools/            sentry_spike.py · make_fixture_runs.py
+tests/            unit · property · integration (real sentry-sdk, in-memory transport)
+prototype/        the earlier prototype (prior work, not packaged)
 ```
 
-## Commands
+## Limits
 
-```
-make setup        install with dev tools
-make test         everything
-make unit | property | integration
-make lint typecheck
-make offline      scripted model + fake GitHub, nothing leaves the machine
-make pilot        real services, 12 runs per release
-make collect      40 runs per release (the data in the post)
-make statement    v1 → v3 release statement from out/runs.jsonl
-make sim          detector false-alarm / power table
-```
-
-## Rules for whoever builds this
-
-1. Never write an attribute name as a string outside `conventions.py`.
-2. The hook never raises, never blocks on the network, never holds its lock
-   across pricing or `capture_event`.
-3. Every number shown to a user comes with its sample size; every % change with its interval.
-4. Numbers in the write-up come from `make collect` with the bundled snapshot,
-   never from `make offline` or the synthetic fixtures.
-5. Do not tune detector thresholds on the demo agent's data (ADR-0005).
-
-## Detector behaviour
-
-Fill in from `make sim` with the final configuration before submission.
-Prototype configuration (first look at 8 runs, then every 4; 40 runs per release):
-false alarms 3.0%, +50% per run detected 70.5% of the time. See spec Appendix B.
+- Prices model tokens only: tool fees, search APIs and GPU time are not priced; cached-input
+  discounts are not applied. The market is OpenRouter's host list.
+- Par needs a task label; mixed tasks under one label give a meaningless par.
+- A sub-agent is its own run (own par and ledger) and one step of its parent's path; its
+  cost is not added to the parent's ledger.
+- State is per process; a run split across processes is judged on this process's spans.
+- Outcome classification is rule-based; domain-specific "empty" needs a custom classifier.
+- Parline observes and reports; it does not stop runs.
 
 ## Prior work and credits
 
-Built for the DEV × Sentry Agent Tracing Challenge (Dec 2026). The challenge
-rules ask entrants to credit non-trivial prior work: list here any earlier
-project of yours whose ideas or code this reuses, plus OpenRouter (price data)
-and the Sentry Python SDK.
+Built for the DEV × Sentry Agent Tracing Challenge (Dec 2026). It reuses ideas and code
+from the author's earlier prototype in `prototype/` (Pathprint path fingerprints and a first
+Parline hook). Price data: OpenRouter's public models and endpoints API (snapshot of
+2026-12-20T11:06:43Z in `src/parline/data/snapshot.json`). Built on the Sentry Python SDK.
