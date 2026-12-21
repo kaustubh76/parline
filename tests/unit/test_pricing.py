@@ -29,7 +29,9 @@ def resolver(feed):
 # ---------------------------------------------------------------- feed
 def test_snapshot_loads(feed):
     assert feed.asof == "2026-12-20T11:06:43Z"
-    assert len(feed.model_ids()) > 400
+    # 479 catalog entries, of which 121 are :free/:batch/:tee variants (not the market,
+    # spec 6.5 rule 5): 358 market ids. The skeleton's "> 400" counted the variants.
+    assert len(feed.model_ids()) == 358
     assert not any(":" in m for m in feed.model_ids())
 
 
