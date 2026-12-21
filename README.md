@@ -70,9 +70,14 @@ make statement hosts
 | tool (`gen_ai.execute_tool`) | `parline.outcome` (`ok`, `empty`, `notfound`, `ratelimit`, `denied`, `invalid`, `timeout`, `error`), `parline.failed` |
 | agent (`gen_ai.invoke_agent`) | `parline.verdict`, `parline.cost.actual`, `parline.par`(`.lo`/`.hi`/`.n`/`.provisional`), `parline.over_par.usd`, `parline.c.{failure,waste,detour,bloat,provider}`, `parline.dominant`, `parline.top_span`, `parline.ratio`, `parline.efficiency`, `parline.path.*`, `parline.hidden_tool_failures`, `parline.conversation.*` |
 
-Explore → Spans, `span.op:gen_ai.invoke_agent`: `sum(parline.over_par.usd)` grouped by
-`parline.dominant`; `avg(parline.efficiency)` grouped by `release`; `count()` grouped by
-`parline.verdict`. Issues: `logger:parline`. Dashboard and alert recipes: spec §13.
+Explore → Spans, `span.op:gen_ai.invoke_agent`: `sum(tags[parline.over_par.usd,number])`
+grouped by `parline.dominant`; `avg(tags[parline.efficiency,number])` grouped by `release`;
+`count()` grouped by `parline.verdict`. Issues: `logger:parline`.
+
+Numeric `parline.*` attributes must be referenced in the typed form `tags[<name>,number]`
+in Explore, dashboards and alerts: Sentry reads a bare custom name as a string and rejects
+`sum()` on it (verified on sentry.io, ADR-0001). Sentry's own `gen_ai.*` fields need no
+prefix.
 
 **Sentry's own cost fields are left alone by default** (`write_cost="billed_only"`,
 ADR-0004): `gen_ai.cost.*` is written only from a real provider bill. `write_cost="market"`

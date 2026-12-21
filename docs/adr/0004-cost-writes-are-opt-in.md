@@ -22,3 +22,7 @@ Parline's own numbers always go in `parline.*` attributes.
 + Teams who want market-equivalent cost in Sentry's panels opt in explicitly.
 − With local models and the default, Sentry's cost panel stays at zero; the
   Parline attributes carry the market view.
+
+Verified on sentry.io, 2026-12-21 (spec section 11, check 3): Sentry keeps an app-written
+numeric `gen_ai.cost.total_tokens` on a model it cannot price, so `write_cost="market"`
+does fill its cost panels. The default stays `"billed_only"`, for the reason above.

@@ -49,3 +49,18 @@ Contract probe, 2026-12-21, sentry-sdk 3.1.0 on CPython 3.12 with an in-memory t
 Platform checks that need a real project (Explore grouping and aggregation, cost widgets,
 Conversations, issue → span navigation) come from `tools/sentry_spike.py`, recorded in
 `evidence/spike-<date>.md`.
+
+Platform checks on sentry.io, 2026-12-21 (spec section 11; project `acr-rm/parline`, read back
+through the Sentry API with the `sentry` CLI 4.9.0):
+
+| # | Check | Result |
+|---|---|---|
+| 1 | Custom string attributes group in Explore | pass: group by `parline.dominant` returns `waste` |
+| 2 | Custom numeric attributes aggregate | pass, **typed form only**: `sum(tags[parline.over_par.usd,number])` = 0.0022; the bare `sum(parline.over_par.usd)` is rejected as a string field |
+| 3 | An app-written `gen_ai.cost.total_tokens` is kept for a model Sentry cannot price | pass: 0.0014 on `spike-local-27b` |
+| 4 | `contexts.trace = {trace_id, span_id}` links an issue to a child span | pass: the event keeps the child chat span's id |
+| 5 | `gen_ai.conversation.id` groups runs in Conversations | pass; its tool-error count read 0 for a tool that returned a 404 body |
+| 6 | The release reaches spans and issues | pass |
+
+Consequence: every Explore query, dashboard widget and alert on a numeric `parline.*`
+attribute is written as `tags[<name>,number]` (README, `tools/sentry_dashboard.py`).
