@@ -1,0 +1,52 @@
+[project]
+name = "parline"
+version = "0.0.1"
+description = "Par and shortfall accounting for AI agent runs in Sentry"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["sentry-sdk>=3.1,<4", "httpx>=0.25,<1"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.10"]
+
+[project.scripts]
+parline = "parline.report.cli:main"
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src", "."]
+include = ["parline*", "agents*"]
+
+[tool.setuptools.package-data]
+parline = ["data/snapshot.json", "py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "unit: pure functions, no SDK, no network",
+    "property: randomised invariants",
+    "integration: the hook with an in-memory Sentry transport",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "B", "I", "UP", "SIM"]
+
+[tool.ruff.lint.per-file-ignores]
+# Test tables and the question list read better on one line each.
+"tests/**" = ["E501", "SIM115"]
+"agents/repo_scout/questions.py" = ["E501"]
+"tools/**" = ["E501"]
+
+[tool.mypy]
+python_version = "3.10"
+strict_optional = true
+warn_unused_ignores = true
+disallow_untyped_defs = true
+files = ["src/parline"]

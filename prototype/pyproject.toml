@@ -1,0 +1,19 @@
+[project]
+name = "parline"
+version = "0.1.0"
+description = "Par and shortfall accounting for AI agent runs in Sentry"
+requires-python = ">=3.9"
+dependencies = ["sentry-sdk>=3.0", "httpx>=0.25"]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["parline", "pathprint", "repo_scout"]
+
+[tool.setuptools.package-data]
+parline = ["data/snapshot.json"]
