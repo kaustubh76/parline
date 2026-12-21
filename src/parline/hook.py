@@ -64,7 +64,7 @@ from .pricing.resolve import Resolver
 from .types import Ledger, Mark, Match, Par, PathResult, Quote, RunRecord, Step
 
 if TYPE_CHECKING:
-    from sentry_sdk._types import Event
+    from sentry_sdk._types import Event, SpanJSON
 
 log = logging.getLogger("parline")
 
@@ -134,15 +134,20 @@ class Parline:
         self._logged: set[str] = set()
 
     # ================================================================ entry
-    def __call__(self, span: dict[str, Any], hint: dict[str, Any] | None = None) -> dict[str, Any]:
-        """``before_send_span`` entry point. Returns the (possibly modified) span dict."""
+    def __call__(self, span: SpanJSON, hint: dict[str, Any] | None = None) -> SpanJSON:
+        """``before_send_span`` entry point. Returns the (possibly modified) span dict.
+
+        Typed against the SDK's own ``SpanJSON`` so ``before_send_span=Parline()`` type-checks
+        in user code; internally the span is handled as the plain dict it is at runtime.
+        """
         if getattr(self._local, "busy", False):
             return span                        # a span Parline itself caused: pass through
         self._local.busy = True
         try:
-            writes = self._handle(span)
+            raw = cast("dict[str, Any]", span)
+            writes = self._handle(raw)
             if writes:
-                span["attributes"].update(writes)
+                raw["attributes"].update(writes)
         except Exception as exc:               # never break the host's telemetry
             self._log_once(exc)
         finally:

@@ -33,7 +33,8 @@ sim:              ## detector false-alarm / power table (Appendix B of the spec)
 	$(PY) sim/detector_power.py --trials 200 --runs 40
 
 offline:          ## wiring check: scripted model + fake GitHub, nothing leaves the machine
-	for r in v1 v2 v3; do $(PY) -m agents.repo_scout.run --release $$r --offline --rounds 2; done
+	rm -rf out/offline
+	for r in v1 v2 v3; do $(PY) -m agents.repo_scout.run --release $$r --offline --rounds 2 || exit 1; done
 
 pilot:            ## real services, 12 runs per release
 	for r in v1 v2 v3; do $(PY) -m agents.repo_scout.run --release $$r --rounds 1; done

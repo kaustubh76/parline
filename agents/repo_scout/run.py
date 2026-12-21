@@ -11,15 +11,203 @@ per run: qid, verdict, path verdict, cost, ratio.
 
 Refuses to start (exit 1) if: SENTRY_DSN unset (unless --offline), release unknown,
 or out/runs.jsonl already holds runs for this release and --append was not given.
+
+Offline mode writes everything under ``out/offline/`` (run log, par, regressions,
+and the Sentry envelopes as JSON lines) so synthetic numbers can never mix with
+the evidence in ``out/``. Interrupt with Ctrl-C at any time: state is flushed and
+the command to resume is printed.
 """
 
 from __future__ import annotations
 
+import argparse
+import json
+import os
+import sys
+import time
+import uuid
 from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+
+import sentry_sdk
+from sentry_sdk.transport import Transport
+
+from parline import Parline, ParlineConfig
+from parline.config import FeedConfig, ParConfig, RegressionConfig
+from parline.detect.issues import money
+
+from . import offline
+from .agent import AGENT_NAME, ChatModel, RepoScout
+from .grade import Grader
+from .llm import OpenAICompatible, Scripted
+from .prompts import EVIDENCE_TOOLS, PROMPTS
+from .questions import QUESTIONS, schedule
+from .tools import GitHubTools
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def load_dotenv(path: Path) -> None:
+    """Minimal KEY=VALUE reader. Never overrides variables already set."""
+    if not path.exists():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+class FileTransport(Transport):
+    """Offline: every envelope item as one JSON line. Nothing leaves the machine."""
+
+    def __init__(self, path: Path) -> None:
+        super().__init__({})
+        self.path = path
+        path.parent.mkdir(parents=True, exist_ok=True)
+
+    def capture_envelope(self, envelope: Any) -> None:
+        with self.path.open("a", encoding="utf-8") as fh:
+            for item in envelope.items:
+                payload = item.payload.json
+                fh.write(json.dumps({"type": item.headers.get("type"), "payload": payload},
+                                    default=str) + "\n")
+
+    def flush(self, timeout: float, callback: Any = None) -> None:
+        return None
+
+
+def existing_runs(log: Path, release: str) -> int:
+    if not log.exists():
+        return 0
+    n = 0
+    with log.open(encoding="utf-8") as fh:
+        for line in fh:
+            try:
+                n += json.loads(line).get("release") == release
+            except ValueError:
+                continue
+    return n
+
+
+def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
+    p = argparse.ArgumentParser(prog="python -m agents.repo_scout.run", description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--release", required=True, choices=sorted(PROMPTS))
+    size = p.add_mutually_exclusive_group()
+    size.add_argument("--runs", type=int, help="number of runs (round-robin over the questions)")
+    size.add_argument("--rounds", type=int, help=f"rounds of all {len(QUESTIONS)} questions")
+    p.add_argument("--offset", type=int, default=0, help="resume a schedule at this run index")
+    p.add_argument("--offline", action="store_true", help="scripted model + fake GitHub")
+    p.add_argument("--hook", choices=("parline", "none"), default="parline")
+    p.add_argument("--append", action="store_true", help="allow adding to an existing release")
+    p.add_argument("--live-prices", action="store_true", help="live OpenRouter prices (default: "
+                   "the bundled snapshot, for reproducible numbers)")
+    p.add_argument("--max-steps", type=int, default=8)
+    p.add_argument("--no-grade", action="store_true", help="skip fetching ground-truth tags")
+    args = p.parse_args(argv)
+    if (args.runs is not None and args.runs < 1) or (args.rounds is not None and args.rounds < 1):
+        p.error("--runs/--rounds must be positive")
+    return args
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    raise NotImplementedError
+    args = parse_args(argv)
+    load_dotenv(ROOT / ".env")
+    release_name = f"{AGENT_NAME}@{args.release}"
+    out = ROOT / "out" / ("offline" if args.offline else "")
+    log = out / "runs.jsonl"
+
+    dsn = os.environ.get("SENTRY_DSN")
+    if not dsn and not args.offline:
+        print("SENTRY_DSN is not set (environment or .env). Use --offline for a wiring check.",
+              file=sys.stderr)
+        return 1
+    if args.hook == "parline" and not args.append and existing_runs(log, release_name):
+        print(f"{log} already holds runs for {release_name}. Pass --append to add to them "
+              "(and --offset to resume the schedule), or move the file away.", file=sys.stderr)
+        return 1
+
+    token = os.environ.get("GITHUB_TOKEN") or None
+    transport = offline.github_transport() if args.offline else None
+    tools = GitHubTools(args.release, token=token, transport=transport,
+                        search_interval_s=0.0 if args.offline else 2.1)
+    try:
+        llm = None if args.offline else OpenAICompatible()
+    except ValueError as exc:
+        print(f"model client: {exc}", file=sys.stderr)
+        return 1
+
+    hook = None
+    if args.hook == "parline":
+        hook = Parline(ParlineConfig(
+            evidence={AGENT_NAME: set(EVIDENCE_TOOLS)},
+            local_log=str(log),
+            feed=FeedConfig(live=args.live_prices, cache_path=str(out / "prices.json")),
+            par=ParConfig(path=str(out / "par.json")),
+            regression=RegressionConfig(path=str(out / "regressions.json")),
+        ))
+    sentry_sdk.init(
+        dsn=dsn or "https://offline@o0.ingest.sentry.io/0",
+        transport=FileTransport(out / "envelopes.jsonl") if args.offline else None,
+        release=release_name,
+        environment=("offline" if args.offline
+                     else os.environ.get("SENTRY_ENVIRONMENT", "challenge")),
+        traces_sample_rate=1.0,
+        before_send_span=hook,
+    )
+
+    runs = args.runs or (args.rounds or 1) * len(QUESTIONS)
+    questions = schedule(runs, args.offset)
+    grader = None if args.no_grade else Grader(tools.latest_tag, questions)
+    session = uuid.uuid4().hex[:8]
+    mode = "OFFLINE (synthetic: never quote these numbers)" if args.offline else "live"
+    print(f"{release_name}: {runs} runs from index {args.offset}, {mode}, prices "
+          f"{'live' if args.live_prices else 'snapshot'}")
+
+    done = errors = 0
+    started = time.time()
+    try:
+        for i, q in enumerate(questions):
+            index = args.offset + i
+            model: ChatModel = (Scripted(offline.plan_for(args.release, q, index))
+                                if args.offline or llm is None else llm)
+            conversation = f"{args.release}-{session}-r{index // len(QUESTIONS)}"
+            agent = RepoScout(args.release, model, tools, max_steps=args.max_steps,
+                              conversation_id=conversation, grader=grader)
+            result = agent.run_many([q])[0]
+            done += 1
+            errors += result.error is not None
+            print(_summary(index, q.qid, result, hook))
+    except KeyboardInterrupt:
+        print(f"\ninterrupted after {done} runs. Resume with: "
+              f"--offset {args.offset + done} --append", file=sys.stderr)
+    finally:
+        sentry_sdk.flush(timeout=30)
+        if hook is not None:
+            hook.flush()
+        tools.close()
+        if llm is not None:
+            llm.close()
+    print(f"{done} runs in {time.time() - started:.0f}s, {errors} ended in an error; "
+          f"run log: {log.relative_to(ROOT) if hook else 'none (--hook none)'}")
+    return 0 if done == runs else 130
+
+
+def _summary(index: int, qid: str, result: Any, hook: Parline | None) -> str:
+    line = f"{index + 1:4d} {qid:15s}"
+    rec = hook.runs[-1] if hook is not None and hook.runs else None
+    if rec is not None and rec.trace_id == result.trace_id:
+        cost = money(rec.cost_actual) if rec.cost_actual is not None else "unpriced"
+        ratio = f"{rec.ratio:.2f}x" if rec.ratio is not None else "-"
+        line += f" {rec.verdict:13s} {rec.path_verdict:9s} {cost:>9s} {ratio:>6s}"
+    if result.correct is not None:
+        line += "  correct" if result.correct else "  WRONG"
+    if result.error:
+        line += f"  error: {result.error[:60]}"
+    return line
 
 
 if __name__ == "__main__":

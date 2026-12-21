@@ -13,14 +13,32 @@ and you get two per call. Hand-write the span.
 ``Scripted`` is a deterministic fake for offline mode and tests: it plays back a
 list of responses (tool calls or text) and reports token counts from a fixed
 table. It must never be used for numbers in the write-up.
+
+The span itself is written by ``agent.py``; this module only talks to the model
+and normalises the response into a ``ChatResult``.
 """
 
 from __future__ import annotations
 
+import json
+import math
+import os
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
 import httpx
+
+TEMPERATURE = 0.2
+MAX_TOKENS = 700
+
+
+class LLMError(RuntimeError):
+    """The provider failed (HTTP error, malformed body). ``kind`` becomes the span's error.type."""
+
+    def __init__(self, kind: str, message: str) -> None:
+        super().__init__(message)
+        self.kind = kind
 
 
 @dataclass
@@ -34,6 +52,7 @@ class ChatResult:
     served_by: str | None = None
     billed_usd: float | None = None
     raw: dict[str, Any] = field(default_factory=dict)
+    response_id: str = ""
 
 
 class OpenAICompatible:
@@ -42,17 +61,91 @@ class OpenAICompatible:
     Retries: none (see tools.py)."""
 
     def __init__(self, transport: httpx.BaseTransport | None = None) -> None:
-        raise NotImplementedError
+        missing = [k for k in ("LLM_BASE_URL", "LLM_MODEL") if not os.environ.get(k)]
+        if missing:
+            raise ValueError(f"missing environment variables: {', '.join(missing)}")
+        self.base_url = os.environ["LLM_BASE_URL"].rstrip("/")
+        self.model = os.environ["LLM_MODEL"]
+        self.provider = os.environ.get("LLM_PROVIDER") or "openai-compatible"
+        key = os.environ.get("LLM_API_KEY") or ""
+        headers = {"Authorization": f"Bearer {key}"} if key else {}
+        if self.provider == "openrouter":
+            headers["X-Title"] = "repo-scout"
+        self._http = httpx.Client(timeout=httpx.Timeout(120.0, connect=10.0),
+                                  transport=transport, headers=headers)
 
     def chat(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> ChatResult:
-        raise NotImplementedError
+        body: dict[str, Any] = {"model": self.model, "messages": messages, "tools": tools,
+                                "tool_choice": "auto", "temperature": TEMPERATURE,
+                                "max_tokens": MAX_TOKENS}
+        if self.provider == "openrouter":
+            body["usage"] = {"include": True}       # per-call billed cost in usage.cost
+        try:
+            r = self._http.post(f"{self.base_url}/chat/completions", json=body)
+        except httpx.HTTPError as exc:
+            raise LLMError(type(exc).__name__, f"request to the model failed: {exc}") from exc
+        if r.status_code >= 400:
+            raise LLMError(f"HTTP{r.status_code}", f"model endpoint returned {r.status_code}: "
+                                                   f"{r.text[:300]}")
+        try:
+            return parse_completion(r.json(), self.model)
+        except (ValueError, KeyError, IndexError, TypeError) as exc:
+            raise LLMError("MalformedResponse", f"unexpected completion body: {exc}") from exc
+
+    def close(self) -> None:
+        self._http.close()
 
 
+def parse_completion(d: dict[str, Any], requested_model: str) -> ChatResult:
+    """OpenAI-format completion → ChatResult. Reads OpenRouter's ``provider`` (the host that
+    served the call) and ``usage.cost`` (the billed amount, USD) when present."""
+    if "error" in d and not d.get("choices"):
+        raise ValueError(f"error body: {str(d['error'])[:200]}")
+    choice = d["choices"][0]
+    msg = choice.get("message") or {}
+    usage = d.get("usage") or {}
+    billed = usage.get("cost")
+    billed_f = float(billed) if isinstance(billed, (int, float)) and math.isfinite(billed) else None
+    tool_calls = [tc for tc in msg.get("tool_calls") or [] if isinstance(tc, dict)]
+    return ChatResult(
+        content=msg.get("content") if isinstance(msg.get("content"), str) else None,
+        tool_calls=tool_calls,
+        finish_reason=str(choice.get("finish_reason") or ("tool_calls" if tool_calls else "stop")),
+        tokens_in=int(usage.get("prompt_tokens") or 0),
+        tokens_out=int(usage.get("completion_tokens") or 0),
+        model=str(d.get("model") or requested_model),
+        served_by=d.get("provider") if isinstance(d.get("provider"), str) else None,
+        billed_usd=billed_f,
+        raw=d,
+        response_id=str(d.get("id") or ""),
+    )
+
+
+# ------------------------------------------------------------------ offline fake
 class Scripted:
-    """Offline fake. ``plan`` is a list of ChatResult to return in order; raises when exhausted."""
+    """Offline fake. ``plan`` is a list of ChatResult to return in order; raises when exhausted.
 
-    def __init__(self, plan: list[ChatResult], provider: str = "scripted") -> None:
-        raise NotImplementedError
+    A plan entry may also be an ``Exception`` instance, raised in its turn (a provider crash).
+    """
+
+    def __init__(self, plan: Sequence[ChatResult | Exception], provider: str = "scripted") -> None:
+        self._plan = list(plan)
+        self._i = 0
+        self.provider = provider
+        first = next((p for p in self._plan if isinstance(p, ChatResult)), None)
+        self.model = first.model if first else "scripted"
 
     def chat(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> ChatResult:
-        raise NotImplementedError
+        if self._i >= len(self._plan):
+            raise LLMError("PlanExhausted", f"scripted plan has only {len(self._plan)} turns")
+        item = self._plan[self._i]
+        self._i += 1
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+
+def tool_call(name: str, arguments: dict[str, Any], call_id: str) -> dict[str, Any]:
+    """An OpenAI-format tool call, for scripted plans and tests."""
+    return {"id": call_id, "type": "function",
+            "function": {"name": name, "arguments": json.dumps(arguments)}}

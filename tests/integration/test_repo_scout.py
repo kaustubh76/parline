@@ -1,0 +1,118 @@
+"""Repo Scout end to end through the real SDK and the Parline hook (offline: fake GitHub,
+scripted model). Proves the agent's spans carry what Parline needs (spec 5.1)."""
+
+import json
+
+import pytest
+import sentry_sdk
+
+from agents.repo_scout import run as run_mod
+from agents.repo_scout.agent import RepoScout
+from agents.repo_scout.grade import Grader
+from agents.repo_scout.llm import Scripted
+from agents.repo_scout.offline import github_transport, plan_for
+from agents.repo_scout.prompts import EVIDENCE_TOOLS
+from agents.repo_scout.questions import QUESTIONS
+from agents.repo_scout.tools import GitHubTools
+from parline import Parline
+
+pytestmark = pytest.mark.integration
+
+
+def _value(v):
+    return v.get("value") if isinstance(v, dict) else v
+
+
+def _attrs(s):
+    return {k: _value(v) for k, v in s["attributes"].items()}
+
+
+def run_one(release, qid, index, cfg, sentry_capture):
+    transport, init = sentry_capture
+    from dataclasses import replace
+    hook = Parline(replace(cfg, evidence={"repo-scout": set(EVIDENCE_TOOLS)}))
+    init(hook, release=f"repo-scout@{release}")
+    q = next(x for x in QUESTIONS if x.qid == qid)
+    tools = GitHubTools(release, transport=github_transport(), search_interval_s=0)
+    agent = RepoScout(release, Scripted(plan_for(release, q, index)), tools,
+                      conversation_id="conv-test", grader=Grader(tools.latest_tag, [q]))
+    result = agent.run_many([q])[0]
+    sentry_sdk.flush()
+    spans = [_attrs(s) | {"_status": s.get("status"), "_name": s["name"]} for s in transport.spans()]
+    return result, spans, hook
+
+
+def test_v1_guessing_run_has_hidden_failures_and_waste(cfg, sentry_capture):
+    result, spans, hook = run_one("v1", "rl-vllm", 0, cfg, sentry_capture)
+    agent = next(s for s in spans if s["sentry.op"] == "gen_ai.invoke_agent")
+    tools = [s for s in spans if s["sentry.op"] == "gen_ai.execute_tool"]
+    chats = [s for s in spans if s["sentry.op"] == "gen_ai.chat"]
+    assert result.correct is True and result.error is None
+    assert agent["parline.path.signature"] == ("get_latest_release:notfoundx2 > search_repos:ok > "
+                                               "get_latest_release:ok > =>answer")
+    assert agent["parline.hidden_tool_failures"] == 2 and agent["parline.task"] == "release_lookup"
+    assert agent["gen_ai.conversation.id"] == "conv-test"
+    assert all(t["_status"] == "ok" for t in tools)                 # Sentry sees no failure...
+    assert [t["parline.outcome"] for t in tools][:2] == ["notfound", "notfound"]   # ...Parline does
+    assert all("http.response.status_code" in t for t in tools)
+    assert all(c["parline.priced"] is True and c["parline.cost.mid"] > 0 for c in chats)
+    assert hook.runs[-1].trace_id == result.trace_id
+
+
+def test_v2_readme_answer_is_ungrounded_blind_spend(cfg, sentry_capture):
+    transport, _ = sentry_capture
+    result, spans, _ = run_one("v2", "rl-vllm", 0, cfg, sentry_capture)
+    agent = next(s for s in spans if s["sentry.op"] == "gen_ai.invoke_agent")
+    assert result.correct is False
+    assert agent["parline.verdict"] == "blind" and "ungrounded_answer" in agent["parline.path.motifs"]
+    issues = [e for e in transport.events() if e.get("logger") == "parline"]
+    assert issues and issues[0]["contexts"]["trace"]["trace_id"] == result.trace_id
+
+
+def test_budget_exhaustion_is_not_hidden_by_a_forced_answer(cfg, sentry_capture):
+    result, spans, _ = run_one("v2", "rl-ruff", 11, cfg, sentry_capture)
+    agent = next(s for s in spans if s["sentry.op"] == "gen_ai.invoke_agent")
+    assert result.answer is None and result.steps == 8
+    assert agent["parline.path.signature"].endswith("=>budget")
+    assert "budget_exhausted" in agent["parline.path.motifs"]
+
+
+def test_provider_crash_marks_the_run_and_is_kept(cfg, sentry_capture):
+    transport, _ = sentry_capture
+    result, spans, _ = run_one("v1", "rl-ruff", 11, cfg, sentry_capture)
+    agent = next(s for s in spans if s["sentry.op"] == "gen_ai.invoke_agent")
+    assert result.error and result.error.startswith("HTTP502") and result.trace_id
+    assert agent["_status"] == "error" and agent["parline.verdict"] == "blind"
+    assert any(e.get("exception") for e in transport.events())      # the crash itself is captured
+
+
+# ----------------------------------------------------------------- runner
+@pytest.fixture
+def sandbox(tmp_path, monkeypatch):
+    monkeypatch.setattr(run_mod, "ROOT", tmp_path)
+    monkeypatch.delenv("SENTRY_DSN", raising=False)
+    yield tmp_path
+    sentry_sdk.flush()
+    sentry_sdk.init(dsn=None)
+
+
+def test_runner_refuses_live_runs_without_a_dsn(sandbox, capsys):
+    assert run_mod.main(["--release", "v3", "--runs", "1"]) == 1
+    assert "SENTRY_DSN" in capsys.readouterr().err
+
+
+def test_runner_offline_writes_only_under_out_offline(sandbox):
+    assert run_mod.main(["--release", "v3", "--offline", "--runs", "3"]) == 0
+    rows = [json.loads(x) for x in open(sandbox / "out" / "offline" / "runs.jsonl")]
+    assert len(rows) == 3 and {r["release"] for r in rows} == {"repo-scout@v3"}
+    assert {r["environment"] for r in rows} == {"offline"}
+    assert not (sandbox / "out" / "runs.jsonl").exists()
+    assert (sandbox / "out" / "offline" / "envelopes.jsonl").stat().st_size > 0
+
+
+def test_runner_refuses_to_mix_a_release_twice(sandbox, capsys):
+    assert run_mod.main(["--release", "v3", "--offline", "--runs", "1"]) == 0
+    assert run_mod.main(["--release", "v3", "--offline", "--runs", "1"]) == 1
+    assert "--append" in capsys.readouterr().err
+    assert run_mod.main(["--release", "v3", "--offline", "--runs", "1", "--offset", "1",
+                         "--append"]) == 0
