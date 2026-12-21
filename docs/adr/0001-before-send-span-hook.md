@@ -31,3 +31,21 @@ run can be judged and the verdict written onto the agent span before it leaves.
 Spec section 11, checks 1–2, and `tests/integration/test_hook.py::test_sdk_delivers_children_first_and_keeps_edits`
 on sentry-sdk 3.1.0: delivery order chat, tool, chat, agent; edits on the agent span persist to the envelope;
 `capture_event` from inside the hook is delivered.
+
+Contract probe, 2026-12-21, sentry-sdk 3.1.0 on CPython 3.12 with an in-memory transport
+(read from `client._capture_telemetry`, `traces.Span` and `utils.format_attribute`, then confirmed at runtime):
+
+| Question | Finding | Consequence for the hook |
+|---|---|---|
+| Shape of the dict passed in | `{trace_id, span_id, parent_span_id?, name, status, is_segment, start_timestamp, end_timestamp, attributes}`; attribute values are **raw** (typed `{value, type}` only in the envelope) | Read and write plain values |
+| Status vocabulary | `ok` / `error` only | Anything other than `ok`/`unset`/missing counts as failed |
+| What survives the hook | Only `name` and `attributes` are copied back; **a status edit is discarded**. If the callback raises, the SDK restores the original span | Parline never rewrites status (it couldn't anyway) |
+| Attribute values | Re-applied through `format_attribute`: `None` turns into the string `"None"`, `inf`/`nan` into strings, dicts into `repr` | Never write `None` or non-finite floats; drop them before writing |
+| Scope data | `sentry.release`, `sentry.environment` and `gen_ai.conversation.id` are applied to every span **before** the callback | Read release and environment from the span; fall back to client options |
+| Re-entrancy | A span started and ended inside the callback calls the callback again, **synchronously, on the same thread** | A thread-local busy flag is required, not optional |
+| Issue linking | `capture_event` called inside the callback keeps an explicit `contexts.trace = {trace_id, span_id}` unchanged | Issues can open on a child span (`top_span`) |
+| `sentry_sdk.new_trace()` | Exists in 3.x (a plain call that resets the propagation context) | One trace per run in the demo agent |
+
+Platform checks that need a real project (Explore grouping and aggregation, cost widgets,
+Conversations, issue → span navigation) come from `tools/sentry_spike.py`, recorded in
+`evidence/spike-<date>.md`.
