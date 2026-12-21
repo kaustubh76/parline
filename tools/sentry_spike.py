@@ -28,6 +28,7 @@ import uuid
 from pathlib import Path
 
 import sentry_sdk
+from sentry_sdk.ai.utils import set_conversation_id
 
 ROOT = Path(__file__).resolve().parent.parent
 RELEASE = "parline-spike@1"
@@ -57,7 +58,7 @@ def _parts(text: str | None = None, tool: str | None = None) -> str:
 
 def send_run(conversation_id: str) -> dict[str, str]:
     sentry_sdk.new_trace()
-    sentry_sdk.ai.set_conversation_id(conversation_id)
+    set_conversation_id(conversation_id)
     ids: dict[str, str] = {}
     with sentry_sdk.start_span(name="invoke_agent spike-agent", attributes={
         "sentry.op": "gen_ai.invoke_agent",

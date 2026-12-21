@@ -24,7 +24,7 @@ progress:         ## one line per test file: passed / total
 	$(PY) -m pytest --co -q 2>/dev/null | tail -1
 
 lint:
-	$(PY) -m ruff check src agents tests sim
+	$(PY) -m ruff check src agents tests sim tools
 
 typecheck:
 	$(PY) -m mypy

@@ -1,6 +1,7 @@
 """Regenerate tests/fixtures/runs_small.jsonl (synthetic, seeded). Run from the repo root."""
 import json
 import random
+from typing import Any
 
 ORDER = ["failure", "waste", "detour", "bloat", "provider"]
 PROFILES = {  # release: (p_success, success cost range, failed cost range)
@@ -13,7 +14,8 @@ PAR = 0.0019
 
 def main() -> None:
     rng = random.Random(20261220)
-    t, rows = 1766200000.0, []
+    t = 1766200000.0
+    rows: list[dict[str, Any]] = []
     for rel, (ps, cs, cf) in PROFILES.items():
         for i in range(40):
             ok = rng.random() < ps
