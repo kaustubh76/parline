@@ -111,7 +111,7 @@ def build(steps: Sequence[Step], par: Par | None, broken: bool,
 
     if broken:
         components = {c: 0.0 for c in C.COMPONENTS}
-        components["failure"] = round(actual, _PICO)
+        components["failure"] = actual   # sole non-zero part: no tie to protect, keep it exact
         ledger.components = components
         ledger.over_par = actual
         ledger.dominant = _dominant(components, actual)
