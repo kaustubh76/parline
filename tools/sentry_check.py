@@ -38,6 +38,7 @@ import sys
 import time
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -214,7 +215,15 @@ class SentryCli:
             raise CliError(f"sentry CLI not found ({self.exe}); install it or set SENTRY_CLI")
 
     def json(self, *args: str) -> Any:
-        proc = subprocess.run([self.exe, *args, "--json"], capture_output=True, text=True,
+        """A CLI command's ``--json`` output."""
+        return self._run(*args, "--json")
+
+    def api(self, path: str) -> Any:
+        """A raw REST response (``sentry api`` prints the body as is; no ``--json``)."""
+        return self._run("api", path)
+
+    def _run(self, *args: str) -> Any:
+        proc = subprocess.run([self.exe, *args], capture_output=True, text=True,
                               timeout=120, check=False)
         if proc.returncode != 0:
             raise CliError(f"sentry {' '.join(args[:2])} exited {proc.returncode}: "
@@ -232,50 +241,58 @@ def _range(window: tuple[float, float]) -> str:
 def observe(cli: SentryCli, project: str, env: str, window: tuple[float, float]) -> Observed:
     span_args = ("explore", project, "--dataset", "spans", "-e", env, "-t", _range(window),
                  "--fresh", "-n", "1000")
-    agent = cli.json(*span_args, "-F", "release", "-F", C.A_VERDICT, "-F", "count()",
-                     *[a for attr in MONEY for a in ("-F", f"sum({typed(attr)})")],
-                     "-q", f"span.op:{C.OP_AGENT}")["data"]
-    hidden = cli.json(*span_args, "-F", "count()",
-                      "-q", f"span.op:{C.OP_TOOL} !{C.T_OUTCOME}:ok span.status:ok")["data"]
-    issues = cli.json("explore", project, "--dataset", "errors", "-e", env, "-t", _range(window),
-                      "--fresh", "-n", "1000", "-F", "issue", "-F", "title", "-F", "count()",
-                      "-q", f"logger:{C.ISSUE_LOGGER}")["data"]
-    conversations = cli.json("agent-conversation", "list", project, "-t", _range(window),
-                             "-n", "1000", "--fields", "conversationId")
-    rows = conversations.get("data", conversations) if isinstance(conversations, dict) \
-        else conversations
-    return observed_from(agent, hidden, issues, rows)
+    queries = {
+        "agent": (*span_args, "-F", "release", "-F", C.A_VERDICT, "-F", "count()",
+                  *[a for attr in MONEY for a in ("-F", f"sum({typed(attr)})")],
+                  "-q", f"span.op:{C.OP_AGENT}"),
+        "hidden": (*span_args, "-F", "count()",
+                   "-q", f"span.op:{C.OP_TOOL} !{C.T_OUTCOME}:ok span.status:ok"),
+        "issues": ("explore", project, "--dataset", "errors", "-e", env, "-t", _range(window),
+                   "--fresh", "-n", "1000", "-F", "issue", "-F", "title", "-F", "count()",
+                   "-q", f"logger:{C.ISSUE_LOGGER}"),
+        "conversations": ("agent-conversation", "list", project, "-t", _range(window),
+                          "-n", "1000", "--fields", "conversationId"),
+    }
+    with ThreadPoolExecutor(max_workers=len(queries)) as pool:   # independent network calls
+        futures = {name: pool.submit(cli.json, *args) for name, args in queries.items()}
+        got = {name: f.result() for name, f in futures.items()}
+    convs = got["conversations"]
+    rows = convs.get("data", convs) if isinstance(convs, dict) else convs
+    return observed_from(got["agent"]["data"], got["hidden"]["data"], got["issues"]["data"], rows)
+
+
+def _trace_link(cli: SentryCli, project: str, exp: Expected, kind: str, issue: dict[str, Any],
+                attempts: int) -> Check:
+    org = project.split("/")[0]
+    trace = cli.json("issue", "view", f"{org}/{issue['issue']}", "--fields",
+                     "event.contexts.trace")["event"]["contexts"]["trace"]
+    trace_id, span_id = trace.get("trace_id", ""), trace.get("span_id", "")
+    local_top = exp.top_spans.get(trace_id)
+    op = None
+    for attempt in range(attempts):            # a fresh span may not be queryable yet
+        try:
+            spans = cli.json("span", "view", f"{project}/{trace_id}", span_id,
+                             "--fields", "span_id,op")
+            op = (spans[0] if isinstance(spans, list) else spans).get("op")
+            break
+        except CliError:
+            time.sleep(5 * (attempt + 1))
+    return Check(f"{kind} issue {issue['issue']} opens on the run's top span",
+                 local_top == span_id and op in C.OP_CHAT,
+                 f"top_span {local_top}", f"span {span_id} ({op or 'not found'})",
+                 f"trace {trace_id}")
 
 
 def trace_link_checks(cli: SentryCli, project: str, exp: Expected, obs: Observed,
                       attempts: int = 6) -> list[Check]:
     """For one issue of each run-level kind: the event's span is that run's top_span and
-    exists in Sentry as a model span."""
-    checks = []
-    org = project.split("/")[0]
-    for kind in ("blind", "over_par"):
-        issue = next((i for i in obs.issues if kind_of(i["title"]) == kind), None)
-        if issue is None:
-            continue
-        trace = cli.json("issue", "view", f"{org}/{issue['issue']}", "--fields",
-                         "event.contexts.trace")["event"]["contexts"]["trace"]
-        trace_id, span_id = trace.get("trace_id", ""), trace.get("span_id", "")
-        local_top = exp.top_spans.get(trace_id)
-        op = None
-        for attempt in range(attempts):
-            try:
-                spans = cli.json("span", "view", f"{project}/{trace_id}", span_id,
-                                 "--fields", "span_id,op")
-                op = (spans[0] if isinstance(spans, list) else spans).get("op")
-                break
-            except CliError:
-                time.sleep(5 * (attempt + 1))
-        is_model_span = op in C.OP_CHAT
-        checks.append(Check(f"{kind} issue {issue['issue']} opens on the run's top span",
-                            local_top == span_id and is_model_span,
-                            f"top_span {local_top}", f"span {span_id} ({op or 'not found'})",
-                            f"trace {trace_id}"))
-    return checks
+    exists in Sentry as a model span. The kinds are independent: checked concurrently."""
+    picks = [(kind, issue) for kind in ("blind", "over_par")
+             for issue in [next((i for i in obs.issues if kind_of(i["title"]) == kind), None)]
+             if issue is not None]
+    with ThreadPoolExecutor(max_workers=max(1, len(picks))) as pool:
+        return list(pool.map(lambda p: _trace_link(cli, project, exp, p[0], p[1], attempts),
+                             picks))
 
 
 # ============================================================================ main

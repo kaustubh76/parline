@@ -46,7 +46,7 @@ from the spans and the dated price snapshot. The full design is
 ```bash
 python -m venv .venv && . .venv/bin/activate      # Python 3.10+
 make setup                                         # editable install + dev tools
-make test                                          # 1,885 tests, no network
+make test                                          # 1,899 tests, no network
 make offline                                       # demo agent, scripted model + fake GitHub
 python -m parline.report.cli statement --jsonl out/offline/runs.jsonl \
        --from repo-scout@v1 --to repo-scout@v3     # synthetic numbers: wiring check only
@@ -83,6 +83,42 @@ prefix.
 ADR-0004): `gen_ai.cost.*` is written only from a real provider bill. `write_cost="market"`
 also fills them with the labelled market-equivalent price for models Sentry cannot price
 (local, renamed, self-hosted). `"never"` writes nothing.
+
+## Sentry setup
+
+Everything on the Sentry side is scripted (`tools/`, using the authenticated `sentry` CLI):
+
+```bash
+python tools/sentry_spike.py                                        # once: spec §11 platform checks
+python tools/sentry_dashboard.py validate --project ORG/PROJECT     # every widget query, through Explore
+python tools/sentry_dashboard.py create   --project ORG/PROJECT     # "Parline: agent spend quality", 9 widgets
+python tools/sentry_alerts.py --project ORG/PROJECT --env challenge # Spend Regression + blind-spend burst
+python tools/sentry_check.py  --project ORG/PROJECT --env challenge --log out/runs.jsonl
+```
+
+`sentry_check.py` reconciles Sentry with the local run log for the log's time window:
+- agent spans per release and verdict;
+- cost and shortfall sums per release, to 1e-9;
+- hidden tool failures;
+- blind-spend, over-par and Spend Regression issue events;
+- conversations;
+- that each issue opens on its run's `top_span`.
+
+It writes `evidence/sentry-check-<env>-<date>.md`. The dashboard and alert scripts are
+idempotent, and alerts are scoped by an `environment` tag filter so test traffic never pages
+anyone.
+
+**End-to-end test in real Sentry without an LLM or GitHub key.** Put a *separate* project's
+DSN in `SENTRY_DSN_WIRING`, then:
+
+```bash
+for r in v3 v1 v2; do python -m agents.repo_scout.run --release $r --offline --send --runs 40; done
+python tools/sentry_check.py --project ORG/parline-wiring --env wiring --log out/wiring/runs.jsonl
+```
+
+These are scripted runs sent through the real hook, and they fire all three issue kinds. The
+runner refuses `--send` if the wiring DSN is the main one, so synthetic data never reaches the
+evidence project. Last result: 34/34 checks pass.
 
 ## Configuration
 
