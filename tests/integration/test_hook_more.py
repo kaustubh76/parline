@@ -195,6 +195,8 @@ def test_internal_failure_leaves_the_span_exactly_as_it_arrived(cfg, monkeypatch
 def test_overrides_and_validation(cfg):
     hook = Parline(cfg, evidence={"repo-scout": ["get_latest_release"]}, write_cost="never")
     assert hook.config.write_cost == "never" and "get_latest_release" in hook.config.evidence["repo-scout"]
+    assert Parline(cfg, evidence={"a": "get_latest_release"}).config.evidence["a"] == {
+        "get_latest_release"}                                  # not {"g", "e", "t", ...}
     with pytest.raises(ValueError):
         Parline(cfg, write_cost="sometimes")
     with pytest.raises(TypeError):

@@ -185,8 +185,10 @@ def compare(runs: Iterable[RunRecord], agent: str, from_release: str, to_release
 
 
 # ------------------------------------------------------------------ rendering
-def _sps(s: Summary) -> str:
-    return money(s.per_success) if s.per_success is not None else "∞ (no success)"
+def _sps(s: Summary, short: bool = False) -> str:
+    if s.per_success is not None:
+        return money(s.per_success)
+    return "∞" if short else "∞ (no success)"
 
 
 def _share(x: float | None) -> str:
@@ -234,8 +236,8 @@ def render_comparison(cmp: Comparison) -> str:
                   f"(n={a.priced} → {b.priced})", "", "by task"]
     for task, ta, tb, ch in cmp.by_task:
         lines.append(f"  {task:<20}{ta.runs:>4} runs {ta.success_rate:>4.0%} ok "
-                     f"{_sps(ta):>10}/success  →{tb.runs:>4} runs {tb.success_rate:>4.0%} ok "
-                     f"{_sps(tb):>10}/success   " + (ch.text() if ch else NO_INTERVAL))
+                     f"{_sps(ta, True):>10}/success  →{tb.runs:>4} runs {tb.success_rate:>4.0%} ok "
+                     f"{_sps(tb, True):>10}/success   " + (ch.text() if ch else NO_INTERVAL))
     lines += ["", f"top paths in {b.release} (of {b.runs} runs)"]
     for n, pid, verdict, sig in cmp.top_paths:
         lines.append(f"  {n:>4}  {verdict:<9} {pid}  {sig}")

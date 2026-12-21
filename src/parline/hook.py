@@ -117,7 +117,9 @@ class Parline:
         cfg = config or ParlineConfig()
         if overrides:
             cfg = dataclasses.replace(cfg, **overrides)
-        cfg = dataclasses.replace(cfg, evidence={str(k): set(v) for k, v in cfg.evidence.items()})
+        # a bare string is one tool name, not an iterable of single-letter tool names
+        cfg = dataclasses.replace(cfg, evidence={
+            str(k): {v} if isinstance(v, str) else set(v) for k, v in cfg.evidence.items()})
         if cfg.write_cost not in ("never", "billed_only", "market"):
             raise ValueError("write_cost must be never, billed_only or market, "
                              f"not {cfg.write_cost!r}")
