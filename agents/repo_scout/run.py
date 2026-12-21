@@ -3,6 +3,7 @@
     python -m agents.repo_scout.run --release v2 --runs 40
     python -m agents.repo_scout.run --release v1 --offline --rounds 2
     python -m agents.repo_scout.run --release v3 --runs 12 --hook none   # baseline, no Parline
+    python -m agents.repo_scout.run --release v1 --offline --send --runs 40   # wiring project
 
 Sets sentry release ``repo-scout@{release}``, environment from SENTRY_ENVIRONMENT,
 traces_sample_rate 1.0, before_send_span=Parline(evidence={"repo-scout": EVIDENCE_TOOLS}).
@@ -16,6 +17,12 @@ Offline mode writes everything under ``out/offline/`` (run log, par, regressions
 and the Sentry envelopes as JSON lines) so synthetic numbers can never mix with
 the evidence in ``out/``. Interrupt with Ctrl-C at any time: state is flushed and
 the command to resume is printed.
+
+``--offline --send`` is the end-to-end check in real Sentry: the same synthetic
+runs go to a *separate* project (``SENTRY_DSN_WIRING``), with environment
+``wiring``, releases ``repo-scout-wiring@vN`` and state under ``out/wiring/``. It
+refuses to start if that DSN is missing or is the main ``SENTRY_DSN``, so synthetic
+data can never reach the project the write-up's evidence comes from.
 """
 
 from __future__ import annotations
@@ -27,6 +34,7 @@ import sys
 import time
 import uuid
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -101,6 +109,8 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     size.add_argument("--rounds", type=int, help=f"rounds of all {len(QUESTIONS)} questions")
     p.add_argument("--offset", type=int, default=0, help="resume a schedule at this run index")
     p.add_argument("--offline", action="store_true", help="scripted model + fake GitHub")
+    p.add_argument("--send", action="store_true", help="with --offline: send the synthetic runs to "
+                   "the separate wiring project (SENTRY_DSN_WIRING), never the main one")
     p.add_argument("--hook", choices=("parline", "none"), default="parline")
     p.add_argument("--append", action="store_true", help="allow adding to an existing release")
     p.add_argument("--live-prices", action="store_true", help="live OpenRouter prices (default: "
@@ -110,21 +120,53 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     args = p.parse_args(argv)
     if (args.runs is not None and args.runs < 1) or (args.rounds is not None and args.rounds < 1):
         p.error("--runs/--rounds must be positive")
+    if args.send and not args.offline:
+        p.error("--send only applies to --offline runs (live runs always go to SENTRY_DSN)")
     return args
+
+
+@dataclass(frozen=True)
+class Target:
+    """Where a collection's telemetry and local state go."""
+    dsn: str
+    transport: Transport | None        # None = the SDK's real HTTP transport
+    environment: str
+    out: Path
+    release: str
+
+
+def resolve_target(args: argparse.Namespace) -> Target | str:
+    """The run's destination, or the reason it must not start."""
+    main_dsn = (os.environ.get("SENTRY_DSN") or "").strip()
+    if args.offline and args.send:
+        wiring = (os.environ.get("SENTRY_DSN_WIRING") or "").strip()
+        if not wiring:
+            return "SENTRY_DSN_WIRING is not set: --send needs the separate wiring project's DSN."
+        if wiring == main_dsn:
+            return ("SENTRY_DSN_WIRING equals SENTRY_DSN: synthetic runs must never reach the "
+                    "main project. Use a separate project's DSN.")
+        out = ROOT / "out" / "wiring"
+        return Target(wiring, None, "wiring", out, f"{AGENT_NAME}-wiring@{args.release}")
+    if args.offline:
+        out = ROOT / "out" / "offline"
+        return Target(main_dsn or "https://offline@o0.ingest.sentry.io/0",
+                      FileTransport(out / "envelopes.jsonl"), "offline", out,
+                      f"{AGENT_NAME}@{args.release}")
+    if not main_dsn:
+        return "SENTRY_DSN is not set (environment or .env). Use --offline for a wiring check."
+    return Target(main_dsn, None, os.environ.get("SENTRY_ENVIRONMENT", "challenge"),
+                  ROOT / "out", f"{AGENT_NAME}@{args.release}")
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
     load_dotenv(ROOT / ".env")
-    release_name = f"{AGENT_NAME}@{args.release}"
-    out = ROOT / "out" / ("offline" if args.offline else "")
-    log = out / "runs.jsonl"
-
-    dsn = os.environ.get("SENTRY_DSN")
-    if not dsn and not args.offline:
-        print("SENTRY_DSN is not set (environment or .env). Use --offline for a wiring check.",
-              file=sys.stderr)
+    target = resolve_target(args)
+    if isinstance(target, str):
+        print(target, file=sys.stderr)
         return 1
+    release_name, out = target.release, target.out
+    log = out / "runs.jsonl"
     if args.hook == "parline" and not args.append and existing_runs(log, release_name):
         print(f"{log} already holds runs for {release_name}. Pass --append to add to them "
               "(and --offset to resume the schedule), or move the file away.", file=sys.stderr)
@@ -150,11 +192,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             regression=RegressionConfig(path=str(out / "regressions.json")),
         ))
     sentry_sdk.init(
-        dsn=dsn or "https://offline@o0.ingest.sentry.io/0",
-        transport=FileTransport(out / "envelopes.jsonl") if args.offline else None,
+        dsn=target.dsn,
+        transport=target.transport,
         release=release_name,
-        environment=("offline" if args.offline
-                     else os.environ.get("SENTRY_ENVIRONMENT", "challenge")),
+        environment=target.environment,
         traces_sample_rate=1.0,
         before_send_span=hook,
     )
@@ -163,7 +204,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     questions = schedule(runs, args.offset)
     grader = None if args.no_grade else Grader(tools.latest_tag, questions)
     session = uuid.uuid4().hex[:8]
-    mode = "OFFLINE (synthetic: never quote these numbers)" if args.offline else "live"
+    sent = f", sent to the wiring project as environment {target.environment}" if args.send else ""
+    mode = "live" if not args.offline else f"OFFLINE (synthetic: never quote these numbers){sent}"
     print(f"{release_name}: {runs} runs from index {args.offset}, {mode}, prices "
           f"{'live' if args.live_prices else 'snapshot'}")
 

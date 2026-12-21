@@ -116,3 +116,51 @@ def test_runner_refuses_to_mix_a_release_twice(sandbox, capsys):
     assert "--append" in capsys.readouterr().err
     assert run_mod.main(["--release", "v3", "--offline", "--runs", "1", "--offset", "1",
                          "--append"]) == 0
+
+
+# ------------------------------------------------------------ --send (wiring)
+WIRING = "https://wiring@o0.ingest.sentry.io/2"
+MAIN = "https://main@o0.ingest.sentry.io/1"
+
+
+def test_send_requires_offline(sandbox):
+    with pytest.raises(SystemExit) as e:
+        run_mod.main(["--release", "v3", "--send", "--runs", "1"])
+    assert e.value.code == 2
+
+
+def test_send_refuses_without_a_wiring_dsn(sandbox, monkeypatch, capsys):
+    monkeypatch.delenv("SENTRY_DSN_WIRING", raising=False)
+    assert run_mod.main(["--release", "v3", "--offline", "--send", "--runs", "1"]) == 1
+    assert "SENTRY_DSN_WIRING" in capsys.readouterr().err
+
+
+def test_send_refuses_the_main_projects_dsn(sandbox, monkeypatch, capsys):
+    monkeypatch.setenv("SENTRY_DSN", MAIN)
+    monkeypatch.setenv("SENTRY_DSN_WIRING", MAIN)
+    assert run_mod.main(["--release", "v3", "--offline", "--send", "--runs", "1"]) == 1
+    assert "never reach the main project" in capsys.readouterr().err
+    assert not (sandbox / "out").exists()
+
+
+def test_send_goes_to_the_wiring_project_only(sandbox, monkeypatch):
+    from tests.conftest import CaptureTransport
+    monkeypatch.setenv("SENTRY_DSN", MAIN)
+    monkeypatch.setenv("SENTRY_DSN_WIRING", WIRING)
+    seen = {}
+    real_init = run_mod.sentry_sdk.init
+
+    def init(**kw):
+        if kw.get("dsn") == WIRING:                # the runner's init (not fixture teardown)
+            seen.update(kw)
+            assert kw["transport"] is None         # the real HTTP transport would be used...
+            kw["transport"] = CaptureTransport()   # ...replaced so the test stays offline
+        return real_init(**kw)
+
+    monkeypatch.setattr(run_mod.sentry_sdk, "init", init)
+    assert run_mod.main(["--release", "v3", "--offline", "--send", "--runs", "2"]) == 0
+    assert seen["dsn"] == WIRING and seen["environment"] == "wiring"
+    assert seen["release"] == "repo-scout-wiring@v3"
+    rows = [json.loads(x) for x in open(sandbox / "out" / "wiring" / "runs.jsonl")]
+    assert len(rows) == 2 and {r["environment"] for r in rows} == {"wiring"}
+    assert not (sandbox / "out" / "offline").exists() and not (sandbox / "out" / "runs.jsonl").exists()
