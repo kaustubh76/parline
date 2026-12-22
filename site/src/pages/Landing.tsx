@@ -2,10 +2,14 @@ import { Hero } from "../sections/Hero";
 import { HowItWorks } from "../sections/HowItWorks";
 import { MarketMarks } from "../sections/MarketMarks";
 import { Nav, type NavLink } from "../sections/Nav";
+import { Playground } from "../sections/Playground";
 import { Problem } from "../sections/Problem";
+import { SpanInspector } from "../sections/SpanInspector";
 
 const LINKS: NavLink[] = [
   { id: "how", label: "How it works" },
+  { id: "playground", label: "Playground" },
+  { id: "inspector", label: "In Sentry" },
   { id: "market", label: "Market marks" },
 ];
 
@@ -18,6 +22,8 @@ export function Landing() {
         <Hero />
         <Problem />
         <HowItWorks />
+        <Playground />
+        <SpanInspector />
         <MarketMarks />
       </main>
     </>
