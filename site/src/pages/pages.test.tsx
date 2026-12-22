@@ -9,7 +9,7 @@ describe("landing", () => {
     render(<Providers><Landing /></Providers>);
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("What should this agent run have cost?");
     expect(screen.getAllByRole("link", { name: /Start onboarding|Get started/ })[0]).toHaveAttribute("href", "/start/");
-    expect(screen.getByRole("link", { name: /Open the playground/ })).toHaveAttribute("href", "#playground");
+    for (const a of screen.getAllByRole("link", { name: /Open the playground/ })) expect(a).toHaveAttribute("href", "#playground");
     expect(screen.getByRole("link", { name: "Skip to content" })).toHaveAttribute("href", "#main");
   });
 
@@ -23,5 +23,18 @@ describe("onboarding", () => {
   it("renders its headline", () => {
     render(<Providers><Start /></Providers>);
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Get started");
+  });
+});
+
+describe("deep links", () => {
+  it("scrolls to the section named in the hash once the page has rendered", async () => {
+    const { vi } = await import("vitest");
+    const spy = vi.spyOn(Element.prototype, "scrollIntoView");
+    window.location.hash = "#issues";
+    render(<Providers><Landing /></Providers>);
+    await new Promise((r) => requestAnimationFrame(r));
+    expect(spy).toHaveBeenCalled();
+    expect(spy.mock.contexts[0]).toHaveProperty("id", "issues");
+    spy.mockRestore();
   });
 });

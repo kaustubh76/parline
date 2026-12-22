@@ -1,0 +1,108 @@
+.det {
+  display: grid;
+  gap: var(--s-4);
+}
+.det__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+}
+.det__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2) var(--s-5);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: var(--text-sm);
+}
+.det__legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+.det__sw {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+.det__sw--final,
+.det__bar--final {
+  background: var(--link);
+}
+.det__sw--proto,
+.det__bar--proto {
+  background: var(--ink-faint);
+}
+.det__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+.det__table thead th {
+  padding: var(--s-2) var(--s-3);
+  text-align: left;
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink-faint);
+  font-weight: 600;
+}
+.det__table tbody th,
+.det__table td {
+  padding: var(--s-3);
+  border-top: 1px solid var(--line);
+  text-align: left;
+  vertical-align: middle;
+}
+.det__table tbody th {
+  font-weight: 650;
+  white-space: nowrap;
+}
+.det__table td:last-child {
+  width: 55%;
+}
+.det__tag {
+  margin-left: var(--s-2);
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--s-good) 18%, transparent);
+  color: var(--s-good-ink);
+  font-size: 0.62rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.det__bars {
+  display: grid;
+  gap: 4px;
+}
+.det__row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+.det__bar {
+  display: block;
+  height: 12px;
+  min-width: 3px;
+  border-radius: 0 4px 4px 0;
+  transform-origin: left center;
+}
+.det__val {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-weight: 700;
+}
+.det__note {
+  font-size: var(--text-sm);
+}
+@media (max-width: 640px) {
+  .det__table td:nth-child(2),
+  .det__table thead th:nth-child(2) {
+    display: none;
+  }
+}

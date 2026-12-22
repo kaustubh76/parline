@@ -1,0 +1,78 @@
+.gua {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s-4);
+  list-style: none;
+  margin: 0 0 var(--s-7);
+  padding: 0;
+}
+.gua__card {
+  display: grid;
+  gap: var(--s-2);
+  height: 100%;
+  align-content: start;
+}
+.gua__icon {
+  color: var(--link);
+}
+.gua__title {
+  font-size: var(--text-lg);
+  letter-spacing: -0.015em;
+}
+.gua__card p {
+  font-size: var(--text-sm);
+}
+
+.lim {
+  display: grid;
+  gap: var(--s-2);
+  max-width: 820px;
+}
+.lim__h {
+  margin-bottom: var(--s-2);
+  font-size: var(--text-xl);
+}
+.lim__item {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  interpolate-size: allow-keywords;
+}
+.lim__item::details-content {
+  height: 0;
+  overflow: clip;
+  transition: height var(--dur-section) var(--ease-out-expo), content-visibility var(--dur-section) allow-discrete;
+}
+.lim__item[open]::details-content {
+  height: auto;
+}
+.lim__item summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  padding: var(--s-3) var(--s-4);
+  cursor: pointer;
+  font-weight: 650;
+  list-style: none;
+}
+.lim__item summary::-webkit-details-marker {
+  display: none;
+}
+.lim__chev {
+  flex: none;
+  color: var(--ink-faint);
+  transition: transform var(--dur-small) var(--ease-out-expo);
+}
+.lim__item[open] .lim__chev {
+  transform: rotate(180deg);
+}
+.lim__item p {
+  padding: 0 var(--s-4) var(--s-4);
+  font-size: var(--text-sm);
+}
+@media (max-width: 900px) {
+  .gua {
+    grid-template-columns: 1fr;
+  }
+}

@@ -23,7 +23,8 @@ const GAPS = [
 
 export function Problem() {
   return (
-    <section className="problem" aria-label="What Sentry's cost view leaves open">
+    <section className="problem" aria-labelledby="problem-title">
+      <h2 id="problem-title" className="sr-only">What Sentry's cost view leaves open</h2>
       <m.div className="container problem__grid" variants={stagger(0.1)} {...reveal}>
         {GAPS.map((g) => (
           <m.div key={g.title} variants={fadeUp}>
