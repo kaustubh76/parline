@@ -197,6 +197,7 @@ export function ParField() {
     else if (e.key === "End") target = P_MAX;
     if (target === null) return;
     e.preventDefault();
+    e.stopPropagation(); // the handle sits inside the plot: its keys must not also inspect runs
     setTouched(true);
     setParSmooth(target);
   };
@@ -226,6 +227,7 @@ export function ParField() {
     setPinned((cur) => (cur === p.pos ? null : p.pos));
   };
   const onPlotKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.target !== e.currentTarget) return; // keys meant for the par handle, not the plot
     const last = shown.length - 1;
     const cur = inspect ?? -1;
     let next: number | null = null;
@@ -254,7 +256,10 @@ export function ParField() {
   const openInPlayground = (row: FieldRow) => {
     const state = toPlayState(row.run, par);
     if (!state) return;
-    window.location.hash = `run=${encodeState(state)}`;
+    const hash = `#run=${encodeState(state)}`;
+    // An unchanged hash fires no hashchange: announce it ourselves so the playground reloads.
+    if (window.location.hash === hash) window.dispatchEvent(new HashChangeEvent("hashchange"));
+    else window.location.hash = hash;
   };
 
   // The positive causes' share of the excess, for the stacked strip; negatives listed apart.

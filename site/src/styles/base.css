@@ -288,10 +288,13 @@ svg {
   contain-intrinsic-size: auto 1100px;
 }
 
-/* The page-wide pause (nav button, WCAG 2.2.2): every CSS animation holds its frame. */
-[data-motion="paused"] *,
-[data-motion="paused"] *::before,
-[data-motion="paused"] *::after {
+/* The page-wide pause (nav button, WCAG 2.2.2) holds the ambient CSS animations, the ones
+   that move by themselves. One-shot animations the user triggers (a bar popping above par,
+   the replay's dots, a value flashing) must finish, or they would freeze on their first
+   frame. The marquee and the dot field read the same switch in JS (useAmbient). */
+[data-motion="paused"] .band__edge-strip,
+[data-motion="paused"] .hint__icon,
+[data-motion="paused"] .sp__live {
   animation-play-state: paused !important;
 }
 

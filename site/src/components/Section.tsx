@@ -19,12 +19,14 @@ interface Props {
   edge?: BandEdge;
   /** The one thing to try here ("Drag the par line"), shown under the lede. */
   hint?: ReactNode;
+  /** content-visibility on the body (default): off where an interaction leaves the box. */
+  contain?: boolean;
 }
 
-export function Section({ id, eyebrow, title, lede, children, className, aside, tone = "ink", edge = "none", hint }: Props) {
+export function Section({ id, eyebrow, title, lede, children, className, aside, tone = "ink", edge = "none", hint, contain = true }: Props) {
   return (
     <Band tone={tone} edge={edge} id={id} className={["section", className].filter(Boolean).join(" ")} aria-labelledby={`${id}-title`}>
-      <div className="container cv">
+      <div className={contain ? "container cv" : "container"}>
         <m.header className="section__head" variants={stagger(0.08)} {...reveal}>
           <div className="section__titles">
             <m.span className="eyebrow" variants={fadeUp}>{eyebrow}</m.span>

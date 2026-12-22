@@ -137,6 +137,7 @@ export function Issues() {
       title="Three issues, each about money."
       lede={<>Captured as Sentry issues with <code>logger: parline</code>, an explicit fingerprint and a trace link, so each one opens on the span that matters. Path problems stay attributes: the money issues are the product.</>}
       edge="scallop"
+      contain={false}
       hint={<Hint done={touched}>Swipe the deck, or turn a card over</Hint>}
     >
       <div className="deck-wrap">
