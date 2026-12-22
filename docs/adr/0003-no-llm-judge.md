@@ -32,3 +32,11 @@ exactly that result as `ok` (rule 1, before the HTTP-status rule) and leaves eve
 to the generic rules. The span keeps the release call's own status (404), so the decision
 stays explainable from the span. v1 still returns GitHub's raw body and stays `notfound`.
 Still deterministic, with no model involved.
+
+The same hatch covers `search_issues` (added after the 2026-12-22 code review). "Is there an
+open issue about X?" is answered "no" by a search GitHub ran and matched nothing: HTTP 200,
+`items: []`. Rule 6 calls that `empty`, and because `search_issues` is an evidence tool the
+answer would count as ungrounded, so the run was broken and blind. The classifier calls an
+empty list with status 200 `ok`. A search GitHub refused (a repository that does not exist
+is a 422) never returns a list and still fails. Whether the query was too narrow is a
+judgement about answer quality, which this ADR leaves out on purpose.

@@ -179,11 +179,13 @@ class RepoScout:
             for tc in result.tool_calls:
                 fn = tc.get("function") or {}
                 name = str(fn.get("name") or "")
+                raw = fn.get("arguments") or "{}"
                 try:
-                    arguments = json.loads(fn.get("arguments") or "{}")
+                    # an object is used as is (some servers skip the JSON string)
+                    arguments = raw if isinstance(raw, dict) else json.loads(raw)
                     if not isinstance(arguments, dict):
                         raise ValueError("arguments must be a JSON object")
-                except ValueError as exc:
+                except (ValueError, TypeError) as exc:
                     arguments = {"__invalid__": str(exc)}
                 content = self.tools.call(name, arguments)
                 messages.append({"role": "tool", "tool_call_id": tc.get("id"), "content": content})

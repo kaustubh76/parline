@@ -179,3 +179,17 @@ def test_grader_skips_issue_questions_and_unknown_tags():
     uv = next(q for q in QUESTIONS if q.qid == "rl-uv")
     vllm = next(q for q in QUESTIONS if q.qid == "rl-vllm")
     assert g(issue, "yes") is None and g(uv, "0.1") is None and g(vllm, "it is v1.0.0") is True
+
+
+def test_parse_completion_turns_object_arguments_into_a_json_string():
+    """Some OpenAI-compatible servers send ``function.arguments`` as an object. The history the
+    agent sends back must use the standard string form."""
+    import json
+
+    from agents.repo_scout.llm import parse_completion
+    body = {"choices": [{"message": {"content": None, "tool_calls": [
+        {"id": "c1", "type": "function",
+         "function": {"name": "search_repos", "arguments": {"query": "uv"}}}]},
+        "finish_reason": "tool_calls"}], "usage": {"prompt_tokens": 1, "completion_tokens": 1}}
+    tc = parse_completion(body, "m").tool_calls[0]
+    assert json.loads(tc["function"]["arguments"]) == {"query": "uv"}

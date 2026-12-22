@@ -87,8 +87,9 @@ def test_provider_crash_marks_the_run_and_is_kept(cfg, sentry_capture):
 
 
 # --------------------------------------------- no published release (Appendix C q6)
-def run_plan(release, plan, cfg, sentry_capture):
-    """One run of a hand-written plan through the real hook with Repo Scout's classifiers."""
+def run_plan(release, plan, cfg, sentry_capture, respond=None):
+    """One run of a hand-written plan through the real hook with Repo Scout's classifiers.
+    ``respond(request)`` may answer a request itself (return None to use the fake GitHub)."""
     from dataclasses import replace
 
     from agents.repo_scout.classifiers import CLASSIFIERS
@@ -104,7 +105,8 @@ def run_plan(release, plan, cfg, sentry_capture):
 
     def handler(request):
         seen.append(request.url.path)
-        return fake.handle_request(request)
+        own = respond(request) if respond else None
+        return own if own is not None else fake.handle_request(request)
 
     import httpx
     tools = GitHubTools(release, transport=httpx.MockTransport(handler), search_interval_s=0)
@@ -411,3 +413,61 @@ def test_send_goes_to_the_wiring_project_only(sandbox, monkeypatch):
     rows = [json.loads(x) for x in open(sandbox / "out" / "wiring" / "runs.jsonl")]
     assert len(rows) == 2 and {r["environment"] for r in rows} == {"wiring"}
     assert not (sandbox / "out" / "offline").exists() and not (sandbox / "out" / "runs.jsonl").exists()
+
+
+def issue_plan():
+    from agents.repo_scout.llm import ChatResult, tool_call
+
+    def call(name, **kw):
+        return ChatResult(None, [tool_call(name, kw, f"c_{name}")], "tool_calls", 900, 40,
+                          "qwen/qwen3.8-27b")
+    return [call("search_repos", query="uv"),
+            call("search_issues", owner="astral-sh", repo="uv", query="windows support is:open"),
+            ChatResult("No open issue about Windows support in astral-sh/uv was found.", [],
+                       "stop", 1300, 20, "qwen/qwen3.8-27b")]
+
+
+def no_issues(request):
+    import httpx
+    if request.url.path == "/search/issues":
+        return httpx.Response(200, json={"total_count": 0, "incomplete_results": False,
+                                         "items": []})
+    return None
+
+
+@pytest.mark.parametrize("release", ["v1", "v3"])
+def test_an_issue_search_with_no_matches_is_an_answer_not_a_failure(cfg, sentry_capture, release):
+    """Review finding: GitHub answering an issue search with zero matches (HTTP 200) was
+    classified ``empty``, so "no open issue" counted as ungrounded: path broken, blind spend."""
+    result, spans, _ = run_plan(release, issue_plan(), cfg, sentry_capture, respond=no_issues)
+    tool = next(s for s in spans if s.get("gen_ai.tool.name") == "search_issues")
+    agent = next(s for s in spans if s["sentry.op"] == "gen_ai.invoke_agent")
+    assert result.error is None and tool["gen_ai.tool.call.result"] == "[]"
+    assert tool["parline.outcome"] == "ok"
+    assert agent["parline.path.verdict"] == "healthy" and agent["parline.verdict"] != "blind"
+
+
+def test_an_issue_search_of_a_missing_repo_is_still_a_failure(cfg, sentry_capture):
+    plan = issue_plan()
+    plan[1].tool_calls[0]["function"]["arguments"] = json.dumps(
+        {"owner": "astral", "repo": "uv", "query": "windows"})            # GitHub says 422
+    _, spans, _ = run_plan("v1", plan, cfg, sentry_capture)
+    tool = next(s for s in spans if s.get("gen_ai.tool.name") == "search_issues")
+    agent = next(s for s in spans if s["sentry.op"] == "gen_ai.invoke_agent")
+    assert tool["parline.outcome"] != "ok" and agent["parline.path.verdict"] == "broken"
+
+
+@pytest.mark.parametrize("arguments, outcome", [
+    ({"query": "uv"}, "ok"),                   # an object, not a JSON string: used as is
+    (5, "invalid"),                            # neither: the tool says so, the run goes on
+])
+def test_tool_arguments_that_are_not_a_json_string_never_crash_the_run(
+        cfg, sentry_capture, arguments, outcome):
+    """Review finding: ``json.loads`` on a dict raises TypeError, which escaped the agent loop,
+    so the run crashed and was recorded as blind spend for a healthy turn."""
+    plan = issue_plan()
+    plan[0].tool_calls[0]["function"]["arguments"] = arguments
+    result, spans, _ = run_plan("v3", plan, cfg, sentry_capture, respond=no_issues)
+    tool = next(s for s in spans if s.get("gen_ai.tool.name") == "search_repos")
+    assert result.error is None
+    assert tool["parline.outcome"] == outcome

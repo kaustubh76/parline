@@ -120,7 +120,8 @@ def parse_completion(d: dict[str, Any], requested_model: str) -> ChatResult:
     usage = d.get("usage") or {}
     billed = usage.get("cost")
     billed_f = float(billed) if isinstance(billed, (int, float)) and math.isfinite(billed) else None
-    tool_calls = [tc for tc in msg.get("tool_calls") or [] if isinstance(tc, dict)]
+    tool_calls = [_string_arguments(tc) for tc in msg.get("tool_calls") or []
+                  if isinstance(tc, dict)]
     return ChatResult(
         content=msg.get("content") if isinstance(msg.get("content"), str) else None,
         tool_calls=tool_calls,
@@ -133,6 +134,15 @@ def parse_completion(d: dict[str, Any], requested_model: str) -> ChatResult:
         raw=d,
         response_id=str(d.get("id") or ""),
     )
+
+
+def _string_arguments(tc: dict[str, Any]) -> dict[str, Any]:
+    """Some OpenAI-compatible servers send ``function.arguments`` as an object. Keep the
+    standard JSON-string form, so the history sent back on the next turn is valid too."""
+    fn = tc.get("function")
+    if isinstance(fn, dict) and isinstance(fn.get("arguments"), (dict, list)):
+        return {**tc, "function": {**fn, "arguments": json.dumps(fn["arguments"])}}
+    return tc
 
 
 # ------------------------------------------------------------------ offline fake
