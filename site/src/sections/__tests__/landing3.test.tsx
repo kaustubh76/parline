@@ -52,7 +52,7 @@ describe("detector", () => {
 describe("the whole landing page", () => {
   it("says it is independent of Sentry, and passes axe", async () => {
     const { container } = wrap(<Landing />);
-    const footer = screen.getByRole("contentinfo");
+    const footer = await screen.findByRole("contentinfo", {}, { timeout: 5000 }); // below-the-fold sections mount after first paint
     expect(within(footer).getByText(/not affiliated with or endorsed by Sentry/)).toBeInTheDocument();
     const r = await axe(container, { rules: { "color-contrast": { enabled: false } } });
     expect(r.violations.map((v) => `${v.id}: ${v.help} (${v.nodes.length})`)).toEqual([]);

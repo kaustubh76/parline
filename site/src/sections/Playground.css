@@ -155,7 +155,7 @@
   color: #1d1300;
 }
 .pg-tag--top {
-  background: var(--brand-pink);
+  background: #c8327e; /* white on it: 5.0:1 (brand pink is 3.6:1) */
   color: #fff;
 }
 .pg-step__x {

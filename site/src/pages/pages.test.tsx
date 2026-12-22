@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { Providers } from "../components/Providers";
 import { Landing } from "./Landing";
@@ -32,8 +32,8 @@ describe("deep links", () => {
     const spy = vi.spyOn(Element.prototype, "scrollIntoView");
     window.location.hash = "#issues";
     render(<Providers><Landing /></Providers>);
-    await new Promise((r) => requestAnimationFrame(r));
-    expect(spy).toHaveBeenCalled();
+    await screen.findByRole("contentinfo", {}, { timeout: 5000 }); // the deferred sections have mounted
+    await waitFor(() => expect(spy).toHaveBeenCalled(), { timeout: 5000 });
     expect(spy.mock.contexts[0]).toHaveProperty("id", "issues");
     spy.mockRestore();
   });

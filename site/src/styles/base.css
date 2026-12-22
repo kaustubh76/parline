@@ -168,22 +168,13 @@ svg {
   padding-inline: var(--gutter);
 }
 
+/* Static on purpose: an endless background-position pan can't be composited and
+   repainted every heading on every frame (Lighthouse: non-composited animations). */
 .gradient-text {
   background: var(--brand-gradient);
-  background-size: 200% 100%;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  animation: gradient-pan 9s var(--ease-in-out) infinite alternate;
-}
-
-@keyframes gradient-pan {
-  from {
-    background-position: 0% 50%;
-  }
-  to {
-    background-position: 100% 50%;
-  }
 }
 
 .eyebrow {

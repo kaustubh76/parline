@@ -1,6 +1,6 @@
 import { ArrowRight, Code, Menu, X } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button } from "../components/Button";
 import { Logo } from "../components/Logo";
 import { ThemeToggle } from "../components/ThemeToggle";
@@ -13,7 +13,7 @@ export interface NavLink {
   label: string;
 }
 
-function useActiveSection(ids: string[]): string | null {
+function useActiveSection(ids: string[], ready: boolean): string | null {
   const [active, setActive] = useState<string | null>(null);
   useEffect(() => {
     const seen = new Map<string, number>();
@@ -38,14 +38,15 @@ function useActiveSection(ids: string[]): string | null {
       if (el) io.observe(el);
     }
     return () => io.disconnect();
-  }, [ids]);
+  }, [ids, ready]); // re-observe once deferred sections exist
   return active;
 }
 
-export function Nav({ links, home = "#top" }: { links: NavLink[]; home?: string }) {
+export function Nav({ links, home = "#top", ready = true }: { links: NavLink[]; home?: string; ready?: boolean }) {
   const [scrolled, setScrolled] = useState(false);
   const [open, setOpen] = useState(false);
-  const active = useActiveSection(links.map((l) => l.id));
+  const ids = useMemo(() => links.map((l) => l.id), [links]);
+  const active = useActiveSection(ids, ready);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 12);
