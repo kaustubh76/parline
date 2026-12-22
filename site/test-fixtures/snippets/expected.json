@@ -10,7 +10,8 @@
   "tasks": [
    "default"
   ],
-  "label": "with sentry_sdk.start_span(name=\"invoke_agent my-agent\", attributes={\n        \"sentry.op\": \"gen_ai.invoke_agent\",\n        \"gen_ai.agent.name\": \"my-agent\",\n        \"parline.task\": \"default\"}):\n    ...  # model calls (gen_ai.chat) and tool calls (gen_ai.execute_tool) run in here"
+  "label": "with sentry_sdk.start_span(name=\"invoke_agent my-agent\", attributes={\n        \"sentry.op\": \"gen_ai.invoke_agent\",\n        \"gen_ai.agent.name\": \"my-agent\",\n        \"parline.task\": \"default\"}):\n    ...  # model calls (gen_ai.chat) and tool calls (gen_ai.execute_tool) run in here",
+  "billing": "# on each model-call span, once the response is back\nif usage_cost is not None:  # OpenRouter: response usage.cost\n    span.set_attribute(\"parline.billed_usd\", usage_cost)\nif served_by:  # OpenRouter: the response's provider field\n    span.set_attribute(\"parline.served_by\", served_by)"
  },
  "market_local": {
   "write_cost": "market",
@@ -29,7 +30,8 @@
    "release_lookup",
    "issue_search"
   ],
-  "label": "with sentry_sdk.start_span(name=\"invoke_agent repo-scout\", attributes={\n        \"sentry.op\": \"gen_ai.invoke_agent\",\n        \"gen_ai.agent.name\": \"repo-scout\",\n        \"parline.task\": \"release_lookup\"}):\n    ...  # model calls (gen_ai.chat) and tool calls (gen_ai.execute_tool) run in here"
+  "label": "with sentry_sdk.start_span(name=\"invoke_agent repo-scout\", attributes={\n        \"sentry.op\": \"gen_ai.invoke_agent\",\n        \"gen_ai.agent.name\": \"repo-scout\",\n        \"parline.task\": \"release_lookup\"}):\n    ...  # model calls (gen_ai.chat) and tool calls (gen_ai.execute_tool) run in here",
+  "billing": "# on each model-call span, once the response is back\nif usage_cost is not None:  # OpenRouter: response usage.cost\n    span.set_attribute(\"parline.billed_usd\", usage_cost)\nif served_by:  # OpenRouter: the response's provider field\n    span.set_attribute(\"parline.served_by\", served_by)"
  },
  "quiet": {
   "write_cost": "never",
@@ -43,6 +45,7 @@
    "triage",
    "refund.lookup"
   ],
-  "label": "with sentry_sdk.start_span(name=\"invoke_agent support.bot\", attributes={\n        \"sentry.op\": \"gen_ai.invoke_agent\",\n        \"gen_ai.agent.name\": \"support.bot\",\n        \"parline.task\": \"triage\"}):\n    ...  # model calls (gen_ai.chat) and tool calls (gen_ai.execute_tool) run in here"
+  "label": "with sentry_sdk.start_span(name=\"invoke_agent support.bot\", attributes={\n        \"sentry.op\": \"gen_ai.invoke_agent\",\n        \"gen_ai.agent.name\": \"support.bot\",\n        \"parline.task\": \"triage\"}):\n    ...  # model calls (gen_ai.chat) and tool calls (gen_ai.execute_tool) run in here",
+  "billing": "# on each model-call span, once the response is back\nif usage_cost is not None:  # OpenRouter: response usage.cost\n    span.set_attribute(\"parline.billed_usd\", usage_cost)\nif served_by:  # OpenRouter: the response's provider field\n    span.set_attribute(\"parline.served_by\", served_by)"
  }
 }

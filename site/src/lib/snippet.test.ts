@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-  DEFAULT_SETUP, initSnippet, installCommands, labelSnippet, parlineKwargs, pyFloat, pyStr,
+  billingSnippet, DEFAULT_SETUP, initSnippet, installCommands, labelSnippet, parlineKwargs, pyFloat, pyStr,
   setupFile, validateSetup, WRITE_COST_CHOICES, type SetupInput,
 } from "./snippet";
 
@@ -39,6 +39,7 @@ function expectedConfig(s: SetupInput) {
     agent: s.agent,
     tasks: s.tasks,
     label: labelSnippet(s, s.tasks[0] ?? "default"),
+    billing: billingSnippet(),
   };
 }
 

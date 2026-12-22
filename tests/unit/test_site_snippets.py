@@ -33,6 +33,8 @@ def test_generated_setup_runs_and_configures_parline(name: str, tmp_path: Path,
     expected = _EXPECTED[name]
     ast.parse(source)
     ast.parse(expected["label"])
+    ast.parse(expected["billing"])
+    assert '"parline.billed_usd"' in expected["billing"] and '"parline.served_by"' in expected["billing"]
 
     captured: dict[str, Any] = {}
     exits: list[Any] = []

@@ -151,6 +151,18 @@ export function labelSnippet(s: SetupInput, task: string): string {
   ].join("\n");
 }
 
+/** For providers that bill per call (OpenRouter returns usage.cost and the serving
+ * provider): give Parline the real bill and host on each model-call span. */
+export function billingSnippet(): string {
+  return [
+    "# on each model-call span, once the response is back",
+    "if usage_cost is not None:  # OpenRouter: response usage.cost",
+    '    span.set_attribute("parline.billed_usd", usage_cost)',
+    "if served_by:  # OpenRouter: the response's provider field",
+    '    span.set_attribute("parline.served_by", served_by)',
+  ].join("\n");
+}
+
 /** The downloadable parline_setup.py: init plus one labelled run function. */
 export function setupFile(s: SetupInput): string {
   const tasks = s.tasks.length ? s.tasks : ["default"];

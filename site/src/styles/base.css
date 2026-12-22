@@ -144,6 +144,23 @@ svg {
   top: var(--s-4);
 }
 
+.icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--ink);
+  transition: background-color var(--dur-small), border-color var(--dur-small);
+}
+.icon-btn:hover {
+  background: var(--surface-3);
+  border-color: var(--line-strong);
+}
+
 .container {
   width: 100%;
   max-width: var(--container);
