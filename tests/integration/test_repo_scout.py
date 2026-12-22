@@ -143,6 +143,25 @@ WIRING = "https://wiring@o0.ingest.sentry.io/2"
 MAIN = "https://main@o0.ingest.sentry.io/1"
 
 
+def test_live_runs_default_to_out_and_take_an_out_dir(sandbox, monkeypatch):
+    monkeypatch.setenv("SENTRY_DSN", MAIN)
+    monkeypatch.setenv("SENTRY_ENVIRONMENT", "pilot")
+    t = run_mod.resolve_target(run_mod.parse_args(["--release", "v1", "--rounds", "1",
+                                                   "--out", "out/pilot"]))
+    assert (t.out, t.environment, t.dsn) == (sandbox / "out" / "pilot", "pilot", MAIN)
+    assert t.transport is None and t.release == "repo-scout@v1"
+    monkeypatch.delenv("SENTRY_ENVIRONMENT")
+    t = run_mod.resolve_target(run_mod.parse_args(["--release", "v1", "--runs", "40"]))
+    assert (t.out, t.environment) == (sandbox / "out", "challenge")
+
+
+def test_out_is_refused_for_offline_runs(sandbox):
+    with pytest.raises(SystemExit) as e:
+        run_mod.main(["--release", "v3", "--offline", "--out", "out/x", "--runs", "1"])
+    assert e.value.code == 2
+    assert not (sandbox / "out").exists()
+
+
 def test_send_requires_offline(sandbox):
     with pytest.raises(SystemExit) as e:
         run_mod.main(["--release", "v3", "--send", "--runs", "1"])

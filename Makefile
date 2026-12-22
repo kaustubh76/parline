@@ -1,8 +1,17 @@
 # Parline build targets. Every target is safe to run at any stage of the build.
 
 PY ?= python
+# OUT: which run's state the reports read (out, out/pilot, ...).
+# TAG: evidence folder name, evidence/<TAG>-<date>/. (No trailing comments on these
+# lines: make would keep the spaces before '#' in the value.)
+OUT ?= out
+TAG ?= collection
+EVIDENCE ?= evidence
+FROM ?= repo-scout@v1
+TO ?= repo-scout@v3
+DATE := $(shell date +%Y-%m-%d)
 
-.PHONY: setup test unit property integration progress lint typecheck sim offline pilot collect statement hosts clean
+.PHONY: setup test unit property integration progress lint typecheck sim offline pilot collect statement hosts evidence clean
 
 setup:            ## editable install with dev tools
 	$(PY) -m pip install -e ".[dev]"
@@ -36,17 +45,27 @@ offline:          ## wiring check: scripted model + fake GitHub, nothing leaves 
 	rm -rf out/offline
 	for r in v1 v2 v3; do $(PY) -m agents.repo_scout.run --release $$r --offline --rounds 2 || exit 1; done
 
-pilot:            ## real services, 12 runs per release
-	for r in v1 v2 v3; do $(PY) -m agents.repo_scout.run --release $$r --rounds 1; done
+pilot:            ## real services, 12 runs per release; environment "pilot", state in out/pilot
+	for r in v1 v2 v3; do SENTRY_ENVIRONMENT=pilot $(PY) -m agents.repo_scout.run --release $$r --rounds 1 --out out/pilot || exit 1; done
 
-collect:          ## the full data collection: 40 runs per release (spec section 14)
-	for r in v1 v2 v3; do $(PY) -m agents.repo_scout.run --release $$r --runs 40; done
+collect:          ## the full data collection: 40 runs per release (spec section 14), state in out/
+	for r in v1 v2 v3; do $(PY) -m agents.repo_scout.run --release $$r --runs 40 || exit 1; done
 
 statement:
-	$(PY) -m parline.report.cli statement --jsonl out/runs.jsonl --from repo-scout@v1 --to repo-scout@v3
+	$(PY) -m parline.report.cli statement --jsonl $(OUT)/runs.jsonl --from $(FROM) --to $(TO)
 
 hosts:
-	$(PY) -m parline.report.cli hosts --jsonl out/runs.jsonl
+	$(PY) -m parline.report.cli hosts --jsonl $(OUT)/runs.jsonl
+
+evidence:         ## copy a run's state and reports to evidence/<TAG>-<date>/ (spec 14.5)
+	@test -s $(OUT)/runs.jsonl || { echo "no run log at $(OUT)/runs.jsonl"; exit 1; }
+	mkdir -p $(EVIDENCE)/$(TAG)-$(DATE)
+	for f in runs.jsonl par.json regressions.json prices.json; do \
+	  if [ -f $(OUT)/$$f ]; then cp $(OUT)/$$f $(EVIDENCE)/$(TAG)-$(DATE)/; fi; done
+	$(PY) -m parline.report.cli statement --jsonl $(OUT)/runs.jsonl --from $(FROM) --to $(TO) \
+	  > $(EVIDENCE)/$(TAG)-$(DATE)/statement.txt
+	$(PY) -m parline.report.cli hosts --jsonl $(OUT)/runs.jsonl > $(EVIDENCE)/$(TAG)-$(DATE)/hosts.txt
+	@echo "evidence written: $(EVIDENCE)/$(TAG)-$(DATE)/"; ls $(EVIDENCE)/$(TAG)-$(DATE)
 
 clean:
 	rm -rf out .pytest_cache .mypy_cache .ruff_cache

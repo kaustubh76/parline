@@ -4,14 +4,20 @@
     python -m agents.repo_scout.run --release v1 --offline --rounds 2
     python -m agents.repo_scout.run --release v3 --runs 12 --hook none   # baseline, no Parline
     python -m agents.repo_scout.run --release v1 --offline --send --runs 40   # wiring project
+    SENTRY_ENVIRONMENT=pilot python -m agents.repo_scout.run --release v1 --rounds 1 --out out/pilot
 
 Sets sentry release ``repo-scout@{release}``, environment from SENTRY_ENVIRONMENT,
-traces_sample_rate 1.0, before_send_span=Parline(evidence={"repo-scout": EVIDENCE_TOOLS}).
+traces_sample_rate 1.0, before_send_span=Parline(evidence={"repo-scout": EVIDENCE_TOOLS}),
+and no trace propagation to GitHub or the model provider (third parties).
 Calls sentry_sdk.flush() and Parline.flush() at the end. Prints one summary line
 per run: qid, verdict, path verdict, cost, ratio.
 
+Live runs keep their run log and par/regression state in ``out/`` or ``--out``: the
+pilot (environment ``pilot``) uses ``out/pilot`` so the collection (environment
+``challenge``, spec section 14) starts from clean state and its numbers stand alone.
+
 Refuses to start (exit 1) if: SENTRY_DSN unset (unless --offline), release unknown,
-or out/runs.jsonl already holds runs for this release and --append was not given.
+or the run log already holds runs for this release and --append was not given.
 
 Offline mode writes everything under ``out/offline/`` (run log, par, regressions,
 and the Sentry envelopes as JSON lines) so synthetic numbers can never mix with
@@ -117,11 +123,15 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
                    "the bundled snapshot, for reproducible numbers)")
     p.add_argument("--max-steps", type=int, default=8)
     p.add_argument("--no-grade", action="store_true", help="skip fetching ground-truth tags")
+    p.add_argument("--out", help="live runs: directory for the run log and par/regression "
+                   "state (default out/; the pilot uses out/pilot so the collection starts clean)")
     args = p.parse_args(argv)
     if (args.runs is not None and args.runs < 1) or (args.rounds is not None and args.rounds < 1):
         p.error("--runs/--rounds must be positive")
     if args.send and not args.offline:
         p.error("--send only applies to --offline runs (live runs always go to SENTRY_DSN)")
+    if args.out and args.offline:
+        p.error("--out only applies to live runs (offline runs write to out/offline or out/wiring)")
     return args
 
 
@@ -154,8 +164,9 @@ def resolve_target(args: argparse.Namespace) -> Target | str:
                       f"{AGENT_NAME}@{args.release}")
     if not main_dsn:
         return "SENTRY_DSN is not set (environment or .env). Use --offline for a wiring check."
+    out = ROOT / (args.out or "out")             # an absolute --out replaces ROOT
     return Target(main_dsn, None, os.environ.get("SENTRY_ENVIRONMENT", "challenge"),
-                  ROOT / "out", f"{AGENT_NAME}@{args.release}")
+                  out, f"{AGENT_NAME}@{args.release}")
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -238,8 +249,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         if llm is not None:
             llm.close()
     print(f"{done} runs in {time.time() - started:.0f}s, {errors} ended in an error; "
-          f"run log: {log.relative_to(ROOT) if hook else 'none (--hook none)'}")
+          f"run log: {_shown(log) if hook else 'none (--hook none)'}")
     return 0 if done == runs else 130
+
+
+def _shown(path: Path) -> Path:
+    return path.relative_to(ROOT) if path.is_relative_to(ROOT) else path
 
 
 def _summary(index: int, qid: str, result: Any, hook: Parline | None) -> str:
