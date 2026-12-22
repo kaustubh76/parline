@@ -64,3 +64,16 @@ through the Sentry API with the `sentry` CLI 4.9.0):
 
 Consequence: every Explore query, dashboard widget and alert on a numeric `parline.*`
 attribute is written as `tags[<name>,number]` (README, `tools/sentry_dashboard.py`).
+
+End to end on sentry.io, 2026-12-22 (project `acr-rm/parline-wiring`): 160 scripted Repo
+Scout runs went through the real hook and SDK transport. Then `tools/sentry_check.py`
+compared what Sentry stored with the run log: 35/35 checks pass. Run counts and money sums
+match to 1e-9, and so do hidden tool failures, issue events and conversations. Each issue
+kind opens where spec 5.5 says: blind and over-par issues on the run's `top_span` (a
+`gen_ai.chat` span), a Spend Regression issue on the `gen_ai.invoke_agent` span that ran
+the check. The same check on real model and GitHub data is the pilot's job (spec step 6).
+
+SDK side effect found on the way: the httpx integration sends `sentry-trace` and `baggage` to
+every outgoing request by default. The demo agent sets `trace_propagation_targets=[]`, so
+third-party APIs (GitHub, the model provider) don't receive our release, environment or DSN
+key.

@@ -26,3 +26,12 @@ Parline's own numbers always go in `parline.*` attributes.
 Verified on sentry.io, 2026-12-21 (spec section 11, check 3): Sentry keeps an app-written
 numeric `gen_ai.cost.total_tokens` on a model it cannot price, so `write_cost="market"`
 does fill its cost panels. The default stays `"billed_only"`, for the reason above.
+
+Observed 2026-12-22 for a model Sentry *does* price (`qwen/qwen3.8-27b`, 566 unbilled model
+spans in the wiring project): Sentry's own `gen_ai.cost.total_tokens` totals 2.27× Parline's
+market mid in every release. The spike's single call gave the same picture: Sentry $0.00102,
+market mid $0.00046. Sentry's figure is a list-price estimate, not what a run was billed,
+which is why Parline writes the provider's bill into that field when there is one. Whether
+Sentry *keeps* an app-written billed cost on a model it prices (Appendix C question 2) is
+recorded by `tools/sentry_check.py` as the "cost observation" on the pilot's real, billed
+runs.
