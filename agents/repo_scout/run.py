@@ -207,6 +207,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     if isinstance(target, str):
         print(target, file=sys.stderr)
         return 1
+    token = os.environ.get("GITHUB_TOKEN") or None
+    if not (args.offline or args.fake_github) and not token:
+        # Anonymous GitHub (60 calls/h, 10 searches/min) would rate-limit mid-run, and every
+        # limited call would be recorded as the agent's failure. Refuse before spending.
+        print("GITHUB_TOKEN is not set: live runs need it (a fine-grained token with "
+              "'Public repositories (read-only)' is enough). Check with `make preflight`.",
+              file=sys.stderr)
+        return 1
     release_name, out = target.release, target.out
     log = out / "runs.jsonl"
     if args.hook == "parline" and not args.append and existing_runs(log, release_name):
@@ -214,7 +222,6 @@ def main(argv: Sequence[str] | None = None) -> int:
               "(and --offset to resume the schedule), or move the file away.", file=sys.stderr)
         return 1
 
-    token = os.environ.get("GITHUB_TOKEN") or None
     fake_github = args.offline or args.fake_github
     transport = offline.github_transport() if fake_github else None
     tools = GitHubTools(args.release, token=None if fake_github else token, transport=transport,
