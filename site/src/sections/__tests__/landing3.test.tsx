@@ -72,7 +72,7 @@ describe("detector", () => {
     expect(screen.queryByText(/prototype:/)).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("switch", { name: "Compare with the prototype" }));
     expect(screen.getByText(/prototype:/)).toBeInTheDocument();
-    expect(screen.getByText("false alarms")).toBeInTheDocument();
+    expect(screen.getAllByText("false alarms").length).toBeGreaterThan(0); // the table and the replay
   });
 });
 

@@ -1,0 +1,98 @@
+.tpad {
+  position: relative;
+  width: 100%;
+  min-width: 200px;
+  aspect-ratio: 16 / 10;
+  border: 2px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background:
+    linear-gradient(rgb(255 255 255 / 0.05) 1px, transparent 1px) 0 0 / 100% 25%,
+    linear-gradient(90deg, rgb(255 255 255 / 0.05) 1px, transparent 1px) 0 0 / 20% 100%,
+    radial-gradient(circle at 100% 0%, rgb(255 138 61 / 0.25), transparent 60%),
+    #170e2c;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+.tpad__axis {
+  position: absolute;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: rgb(255 255 255 / 0.62);
+  pointer-events: none;
+}
+.tpad__axis--x {
+  right: 8px;
+  bottom: 6px;
+}
+.tpad__axis--y {
+  left: 8px;
+  top: 6px;
+}
+.tpad__cross {
+  position: absolute;
+  inset: auto;
+  pointer-events: none;
+}
+.tpad__cross::before,
+.tpad__cross::after {
+  content: "";
+  position: absolute;
+  background: rgb(255 210 63 / 0.35);
+}
+.tpad__cross::before {
+  left: -2000px;
+  right: -2000px;
+  height: 1px;
+}
+.tpad__cross::after {
+  top: -2000px;
+  bottom: -2000px;
+  width: 1px;
+}
+.tpad {
+  overflow: hidden;
+}
+.tpad__puck {
+  position: absolute;
+  width: 26px;
+  height: 26px;
+  margin: -13px 0 0 -13px;
+  border: 2.5px solid var(--edge);
+  border-radius: 50%;
+  background: var(--band-orange);
+  box-shadow: 3px 3px 0 0 var(--edge);
+  pointer-events: none;
+  transition: transform var(--dur-micro) var(--ease-out-expo);
+}
+.is-dragging .tpad__puck {
+  transform: scale(1.15);
+}
+.tpad__label {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 6px);
+  translate: -50% 0;
+  padding: 2px 7px;
+  border: 2px solid var(--edge);
+  border-radius: 6px;
+  background: var(--paper);
+  color: #150c29;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+/* the label stays inside the pad: below the puck near the top, anchored inward at the sides */
+.tpad__puck.is-below .tpad__label {
+  bottom: auto;
+  top: calc(100% + 6px);
+}
+.tpad__puck.is-right .tpad__label {
+  left: auto;
+  right: -4px;
+  translate: 0 0;
+}
+.tpad__puck.is-left .tpad__label {
+  left: -4px;
+  translate: 0 0;
+}

@@ -160,3 +160,14 @@ def test_gate_rule_matches_the_cli_on_edge_values() -> None:
     assert sd._gate(0.15)["exit"] == 0          # strictly above, as in report/cli.py
     assert sd._gate(0.1500001)["exit"] == 3
     assert sd._gate(-0.4)["stderr"] is None
+
+
+def test_site_cites_only_tests_that_exist() -> None:
+    """The "try to break it" panel replays what named tests assert: each one must exist."""
+    import re
+    src = (sd.ROOT / "site" / "src" / "sections" / "Guarantees.tsx").read_text(encoding="utf-8")
+    cited = re.findall(r'"(tests/[\w/]+\.py)::(test_\w+)"', src)
+    assert len(cited) >= 6
+    for path, name in cited:
+        text = (sd.ROOT / path).read_text(encoding="utf-8")
+        assert re.search(rf"^def {name}\(", text, re.M), f"{path}::{name} is cited but does not exist"

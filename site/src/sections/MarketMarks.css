@@ -208,3 +208,16 @@
     grid-row: 2;
   }
 }
+
+/* the token pad sits beside the two sliders (the sliders stay the keyboard path) */
+.mm__tokens {
+  display: grid;
+  grid-template-columns: minmax(200px, 280px) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--s-5);
+}
+@media (max-width: 720px) {
+  .mm__tokens {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

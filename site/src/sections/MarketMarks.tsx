@@ -4,6 +4,7 @@ import { useId, useMemo, useState } from "react";
 import { AnimatedNumber } from "../components/AnimatedNumber";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
+import { Hint } from "../components/Hint";
 import { Section } from "../components/Section";
 import { Segmented } from "../components/Segmented";
 import { lanes, logTicks } from "../lib/beeswarm";
@@ -12,6 +13,7 @@ import { markCall, venueCost } from "../lib/market";
 import { money } from "../lib/money";
 import { spring } from "../lib/motion";
 import "./MarketMarks.css";
+import { TokenPad } from "./market/TokenPad";
 
 const W = 1000;
 const PAD = 28;
@@ -73,14 +75,20 @@ export function MarketMarks() {
       title={<>One model. {model.endpoints} prices.</>}
       lede={<>Open-weight models are sold by many hosts at very different prices. Parline prices every call three ways: at the <strong>market mid</strong> (the median host), at the <strong>best host</strong>, and at what you <strong>actually paid</strong>. The gap between paid and mid is the <em>provider</em> part of the ledger.</>}
       aside={<span className="mm-src mono">OpenRouter public prices · snapshot {MARKET.asof.slice(0, 10)}</span>}
+      tone="orange"
+      edge="zigzag"
+      hint={<Hint done={tin !== 900 || tout !== 46}>Drag the puck: tokens in × tokens out</Hint>}
     >
-      <Card className="mm" spotlight={false}>
+      <Card className="mm screen" spotlight={false}>
         <div className="mm__controls">
           <Segmented size="sm" scroll label="Model" value={modelId} onChange={setModelId}
             options={MARKET.models.map((x) => ({ value: x.id, label: shortModel(x.id), hint: x.name }))} />
-          <div className="mm__sliders">
-            <Slider label="Input tokens" value={tin} min={100} max={20000} step={100} unit="in" onChange={setTin} />
-            <Slider label="Output tokens" value={tout} min={10} max={2000} step={2} unit="out" onChange={setTout} />
+          <div className="mm__tokens">
+            <TokenPad tin={tin} tout={tout} onChange={(a, b) => { setTin(a); setTout(b); }} />
+            <div className="mm__sliders">
+              <Slider label="Input tokens" value={tin} min={100} max={20000} step={100} unit="in" onChange={setTin} />
+              <Slider label="Output tokens" value={tout} min={10} max={2000} step={2} unit="out" onChange={setTout} />
+            </div>
           </div>
         </div>
 
