@@ -162,6 +162,82 @@ def test_out_is_refused_for_offline_runs(sandbox):
     assert not (sandbox / "out").exists()
 
 
+# ------------------------------------------------- --fake-github (real model, fake GitHub)
+def test_fake_github_refuses_without_a_separate_wiring_dsn(sandbox, monkeypatch, capsys):
+    monkeypatch.setenv("SENTRY_DSN", MAIN)
+    monkeypatch.delenv("SENTRY_DSN_WIRING", raising=False)
+    assert run_mod.main(["--release", "v3", "--fake-github", "--runs", "1"]) == 1
+    assert "SENTRY_DSN_WIRING" in capsys.readouterr().err
+    monkeypatch.setenv("SENTRY_DSN_WIRING", MAIN)
+    assert run_mod.main(["--release", "v3", "--fake-github", "--runs", "1"]) == 1
+    assert "never reach the main project" in capsys.readouterr().err
+    assert not (sandbox / "out").exists()
+
+
+@pytest.mark.parametrize("extra", [["--offline"], ["--out", "out/x"]])
+def test_fake_github_is_exclusive_with_offline_and_out(sandbox, extra):
+    with pytest.raises(SystemExit) as e:
+        run_mod.main(["--release", "v3", "--fake-github", "--runs", "1", *extra])
+    assert e.value.code == 2
+
+
+def test_fake_github_targets_the_wiring_project_as_wiring_llm(sandbox, monkeypatch):
+    monkeypatch.setenv("SENTRY_DSN", MAIN)
+    monkeypatch.setenv("SENTRY_DSN_WIRING", WIRING)
+    t = run_mod.resolve_target(run_mod.parse_args(["--release", "v1", "--fake-github",
+                                                   "--rounds", "1"]))
+    assert (t.dsn, t.environment, t.out) == (WIRING, "wiring-llm", sandbox / "out" / "wiring-llm")
+    assert t.release == "repo-scout-wiring-llm@v1" and t.transport is None
+
+
+def test_fake_github_uses_the_live_model_client_and_the_fake_github(sandbox, monkeypatch):
+    """The model is whatever OpenAICompatible() returns (here a stand-in), GitHub is the fake,
+    and no GITHUB_TOKEN is sent to it even when one is set."""
+    import httpx
+
+    from tests.conftest import CaptureTransport
+    monkeypatch.setenv("SENTRY_DSN", MAIN)
+    monkeypatch.setenv("SENTRY_DSN_WIRING", WIRING)
+    monkeypatch.setenv("GITHUB_TOKEN", "must-not-be-sent")
+    q = run_mod.schedule(1, 0)[0]
+
+    class StandIn(Scripted):
+        made = 0
+
+        def __init__(self):
+            super().__init__(plan_for("v3", q, 0), provider="openrouter")
+            StandIn.made += 1
+
+        def close(self):
+            pass
+
+    real = run_mod.offline.github_transport()
+    seen: list[httpx.Request] = []
+
+    def handler(request):
+        seen.append(request)
+        return real.handle_request(request)
+
+    real_init = run_mod.sentry_sdk.init
+    inits = {}
+
+    def init(**kw):
+        if kw.get("dsn") == WIRING:
+            inits.update(kw)
+            kw["transport"] = CaptureTransport()
+        return real_init(**kw)
+
+    monkeypatch.setattr(run_mod, "OpenAICompatible", StandIn)
+    monkeypatch.setattr(run_mod.offline, "github_transport", lambda: httpx.MockTransport(handler))
+    monkeypatch.setattr(run_mod.sentry_sdk, "init", init)
+    assert run_mod.main(["--release", "v3", "--fake-github", "--runs", "1"]) == 0
+    assert StandIn.made == 1 and inits["environment"] == "wiring-llm"
+    assert seen and not any("authorization" in r.headers for r in seen)
+    rows = [json.loads(x) for x in open(sandbox / "out" / "wiring-llm" / "runs.jsonl")]
+    assert len(rows) == 1 and rows[0]["release"] == "repo-scout-wiring-llm@v3"
+    assert rows[0]["path_verdict"] == "healthy"
+
+
 def test_send_requires_offline(sandbox):
     with pytest.raises(SystemExit) as e:
         run_mod.main(["--release", "v3", "--send", "--runs", "1"])

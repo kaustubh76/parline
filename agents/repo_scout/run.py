@@ -29,6 +29,12 @@ runs go to a *separate* project (``SENTRY_DSN_WIRING``), with environment
 ``wiring``, releases ``repo-scout-wiring@vN`` and state under ``out/wiring/``. It
 refuses to start if that DSN is missing or is the main ``SENTRY_DSN``, so synthetic
 data can never reach the project the write-up's evidence comes from.
+
+``--fake-github`` runs the *real* model (OpenRouter: real tool calls, billed cost,
+serving host) against the fake GitHub, with the same guard: wiring project, environment
+``wiring-llm``, releases ``repo-scout-wiring-llm@vN``, state under ``out/wiring-llm/``.
+It proves the live model client end to end, and answers whether Sentry keeps a billed
+cost, before a GitHub token exists. The GitHub side is synthetic: never quote its numbers.
 """
 
 from __future__ import annotations
@@ -125,13 +131,20 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     p.add_argument("--no-grade", action="store_true", help="skip fetching ground-truth tags")
     p.add_argument("--out", help="live runs: directory for the run log and par/regression "
                    "state (default out/; the pilot uses out/pilot so the collection starts clean)")
+    p.add_argument("--fake-github", action="store_true", help="the real model against the fake "
+                   "GitHub, sent to the wiring project (SENTRY_DSN_WIRING) as environment "
+                   "wiring-llm: exercises the live model client end to end without a GitHub "
+                   "token. Synthetic GitHub data: never quote its numbers")
     args = p.parse_args(argv)
     if (args.runs is not None and args.runs < 1) or (args.rounds is not None and args.rounds < 1):
         p.error("--runs/--rounds must be positive")
     if args.send and not args.offline:
         p.error("--send only applies to --offline runs (live runs always go to SENTRY_DSN)")
-    if args.out and args.offline:
-        p.error("--out only applies to live runs (offline runs write to out/offline or out/wiring)")
+    if args.out and (args.offline or args.fake_github):
+        p.error("--out only applies to live runs (offline and fake-GitHub runs have fixed "
+                "directories under out/)")
+    if args.fake_github and args.offline:
+        p.error("--fake-github uses the real model; --offline uses the scripted one: pick one")
     return args
 
 
@@ -145,18 +158,35 @@ class Target:
     release: str
 
 
+class _Refused(Exception):
+    """A run that must not start; the message says why."""
+
+
+def _wiring_dsn(main_dsn: str, flag: str) -> str:
+    """The separate wiring project's DSN. Anything synthetic (a scripted model, a fake
+    GitHub) goes there and never to the main project, whose data the write-up quotes."""
+    wiring = (os.environ.get("SENTRY_DSN_WIRING") or "").strip()
+    if not wiring:
+        raise _Refused(f"SENTRY_DSN_WIRING is not set: {flag} needs the separate wiring "
+                       "project's DSN.")
+    if wiring == main_dsn:
+        raise _Refused("SENTRY_DSN_WIRING equals SENTRY_DSN: synthetic runs must never reach "
+                       "the main project. Use a separate project's DSN.")
+    return wiring
+
+
 def resolve_target(args: argparse.Namespace) -> Target | str:
     """The run's destination, or the reason it must not start."""
     main_dsn = (os.environ.get("SENTRY_DSN") or "").strip()
-    if args.offline and args.send:
-        wiring = (os.environ.get("SENTRY_DSN_WIRING") or "").strip()
-        if not wiring:
-            return "SENTRY_DSN_WIRING is not set: --send needs the separate wiring project's DSN."
-        if wiring == main_dsn:
-            return ("SENTRY_DSN_WIRING equals SENTRY_DSN: synthetic runs must never reach the "
-                    "main project. Use a separate project's DSN.")
-        out = ROOT / "out" / "wiring"
-        return Target(wiring, None, "wiring", out, f"{AGENT_NAME}-wiring@{args.release}")
+    try:
+        if args.offline and args.send:
+            return Target(_wiring_dsn(main_dsn, "--send"), None, "wiring",
+                          ROOT / "out" / "wiring", f"{AGENT_NAME}-wiring@{args.release}")
+        if args.fake_github:
+            return Target(_wiring_dsn(main_dsn, "--fake-github"), None, "wiring-llm",
+                          ROOT / "out" / "wiring-llm", f"{AGENT_NAME}-wiring-llm@{args.release}")
+    except _Refused as exc:
+        return str(exc)
     if args.offline:
         out = ROOT / "out" / "offline"
         return Target(main_dsn or "https://offline@o0.ingest.sentry.io/0",
@@ -184,9 +214,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
 
     token = os.environ.get("GITHUB_TOKEN") or None
-    transport = offline.github_transport() if args.offline else None
-    tools = GitHubTools(args.release, token=token, transport=transport,
-                        search_interval_s=0.0 if args.offline else 2.1)
+    fake_github = args.offline or args.fake_github
+    transport = offline.github_transport() if fake_github else None
+    tools = GitHubTools(args.release, token=None if fake_github else token, transport=transport,
+                        search_interval_s=0.0 if fake_github else 2.1)
     try:
         llm = None if args.offline else OpenAICompatible()
     except ValueError as exc:
@@ -219,8 +250,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     questions = schedule(runs, args.offset)
     grader = None if args.no_grade else Grader(tools.latest_tag, questions)
     session = uuid.uuid4().hex[:8]
-    sent = f", sent to the wiring project as environment {target.environment}" if args.send else ""
-    mode = "live" if not args.offline else f"OFFLINE (synthetic: never quote these numbers){sent}"
+    wired = f", sent to the wiring project as environment {target.environment}"
+    if args.fake_github:
+        mode = f"real model, FAKE GitHub (synthetic data: never quote these numbers){wired}"
+    elif args.offline:
+        mode = f"OFFLINE (synthetic: never quote these numbers){wired if args.send else ''}"
+    else:
+        mode = "live"
     print(f"{release_name}: {runs} runs from index {args.offset}, {mode}, prices "
           f"{'live' if args.live_prices else 'snapshot'}")
 
