@@ -1,19 +1,24 @@
 import { ArrowRight, Code, Sparkles } from "lucide-react";
 import { m } from "motion/react";
+import { Band } from "../components/Band";
 import { Button } from "../components/Button";
 import { Logo } from "../components/Logo";
+import { Sticker } from "../components/Sticker";
 import { REPO_URL, START_URL } from "../config";
 import { MARKET } from "../lib/data";
 import { fadeUp, reveal, stagger } from "../lib/motion";
+import { DotField } from "../motion/DotField";
 import "./Closing.css";
 
 export function ClosingCta() {
   return (
-    <section className="cta" aria-labelledby="cta-title">
-      <div className="container">
+    <Band tone="yellow" edge="zigzag" className="cta" aria-labelledby="cta-title">
+      <DotField spacing={30} reach={170} />
+      <div className="container cta__inner">
         <m.div className="cta__panel" variants={stagger(0.08)} {...reveal}>
+          <m.span variants={fadeUp}><Sticker tone="pink" tilt={-4}>one line in sentry_sdk.init</Sticker></m.span>
           <m.h2 id="cta-title" className="cta__title" variants={fadeUp}>Add one line. See where the money went.</m.h2>
-          <m.p className="cta__lede" variants={fadeUp}>One line in sentry_sdk.init and a task label per run: par, ledgers and issues land in your own Sentry.</m.p>
+          <m.p className="cta__lede" variants={fadeUp}>A task label per run, and par, ledgers and issues land in your own Sentry. Nothing new to host.</m.p>
           <m.div className="cta__actions" variants={fadeUp}>
             <Button href={START_URL} variant="primary" size="lg" magnetic iconRight={<ArrowRight size={18} />}>Start onboarding</Button>
             <Button href="#playground" variant="secondary" size="lg" icon={<Sparkles size={17} />}>Open the playground</Button>
@@ -21,7 +26,7 @@ export function ClosingCta() {
           </m.div>
         </m.div>
       </div>
-    </section>
+    </Band>
   );
 }
 

@@ -14,32 +14,35 @@ export interface NavLink {
   label: string;
 }
 
+/** The section under a line just below the floating nav. Position-based on purpose: tall
+ * sections (the 320vh scroll story) would win an intersection-ratio contest they shouldn't.
+ * Measured at most once per frame while scrolling. */
 function useActiveSection(ids: string[], ready: boolean): string | null {
   const [active, setActive] = useState<string | null>(null);
   useEffect(() => {
-    const seen = new Map<string, number>();
-    const io = new IntersectionObserver(
-      (entries) => {
-        for (const e of entries) seen.set(e.target.id, e.isIntersecting ? e.intersectionRatio : 0);
-        let best: string | null = null;
-        let ratio = 0;
-        for (const id of ids) {
-          const r = seen.get(id) ?? 0;
-          if (r > ratio) {
-            ratio = r;
-            best = id;
-          }
-        }
-        setActive(best);
-      },
-      { threshold: [0, 0.15, 0.35, 0.6], rootMargin: "-80px 0px -30% 0px" },
-    );
-    for (const id of ids) {
-      const el = document.getElementById(id);
-      if (el) io.observe(el);
-    }
-    return () => io.disconnect();
-  }, [ids, ready]); // re-observe once deferred sections exist
+    let raf = 0;
+    const measure = () => {
+      raf = 0;
+      const line = 140;
+      let current: string | null = null;
+      for (const id of ids) {
+        const r = document.getElementById(id)?.getBoundingClientRect();
+        if (r && r.top <= line && r.bottom > line) current = id;
+      }
+      setActive(current);
+    };
+    const schedule = () => {
+      if (!raf) raf = requestAnimationFrame(measure);
+    };
+    schedule();
+    window.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
+    };
+  }, [ids, ready]); // re-measure once deferred sections exist
   return active;
 }
 
