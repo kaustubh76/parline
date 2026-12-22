@@ -221,6 +221,18 @@ def test_runner_refuses_live_runs_without_a_dsn(sandbox, capsys):
     assert "SENTRY_DSN" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("extra", [[], ["--hook", "none"]])
+def test_live_runs_refuse_to_start_without_a_github_token(sandbox, monkeypatch, capsys, extra):
+    """Anonymous GitHub would rate-limit mid-run and record it as the agent's failure."""
+    monkeypatch.setenv("SENTRY_DSN", MAIN)
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    built = []
+    monkeypatch.setattr(run_mod, "OpenAICompatible", lambda *a, **k: built.append(1))
+    assert run_mod.main(["--release", "v1", "--rounds", "1", *extra]) == 1
+    assert "GITHUB_TOKEN" in capsys.readouterr().err
+    assert not built and not (sandbox / "out").exists()           # nothing spent, nothing written
+
+
 def test_runner_offline_writes_only_under_out_offline(sandbox):
     assert run_mod.main(["--release", "v3", "--offline", "--runs", "3"]) == 0
     rows = [json.loads(x) for x in open(sandbox / "out" / "offline" / "runs.jsonl")]
