@@ -38,6 +38,10 @@ const HOSTING: { value: Hosting; title: string; body: string; icon: typeof Cloud
 
 export function StackStep({ state, update, setSetup }: StepProps) {
   const rec = recommend(state.hosting);
+  const chooseHosting = (hosting: Hosting) => {
+    update({ hosting });
+    setSetup({ writeCost: recommend(hosting).writeCost });
+  };
   return (
     <div className="ob-grid">
       <div className="ob-q">
@@ -58,15 +62,24 @@ export function StackStep({ state, update, setSetup }: StepProps) {
       </div>
       <div className="ob-q">
         <span className="ob-q__label" id="hosting-label">Where your model runs</span>
-        <div className="ob-cards" role="radiogroup" aria-labelledby="hosting-label">
+        <div className="ob-cards" role="radiogroup" aria-labelledby="hosting-label"
+          onKeyDown={(e) => {
+            // the radiogroup pattern: arrows move the choice, one tab stop for the group
+            const delta = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+            if (!delta) return;
+            e.preventDefault();
+            const i = HOSTING.findIndex((h) => h.value === state.hosting);
+            const next = HOSTING[(i + delta + HOSTING.length) % HOSTING.length];
+            if (!next) return;
+            chooseHosting(next.value);
+            const group = e.currentTarget;
+            requestAnimationFrame(() => group.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus());
+          }}>
           {HOSTING.map((h) => {
             const on = state.hosting === h.value;
             return (
-              <button key={h.value} type="button" role="radio" aria-checked={on} className={`ob-card${on ? " is-on" : ""}`}
-                onClick={() => {
-                  update({ hosting: h.value });
-                  setSetup({ writeCost: recommend(h.value).writeCost });
-                }}>
+              <button key={h.value} type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} className={`ob-card${on ? " is-on" : ""}`}
+                onClick={() => chooseHosting(h.value)}>
                 {on && <m.span layoutId="ob-card-ring" className="ob-card__ring" transition={spring.snappy} />}
                 <h.icon size={20} aria-hidden="true" />
                 <strong>{h.title}</strong>

@@ -55,3 +55,18 @@ describe("code review findings (each reproduced, then fixed)", () => {
       .toBe("https://sentry.acme.internal/organizations/acme/explore/traces/?query=span.op%3Agen_ai.invoke_agent&statsPeriod=24h");
   });
 });
+
+describe("accessibility audit findings", () => {
+  it("the hosting choice is a radiogroup: one tab stop, arrows move the choice", async () => {
+    const user = userEvent.setup();
+    renderWizard();
+    const openrouter = screen.getByRole("radio", { name: /OpenRouter/ });
+    const local = screen.getByRole("radio", { name: /Local or self-hosted/ });
+    expect(openrouter).toHaveAttribute("tabindex", "0");
+    expect(local).toHaveAttribute("tabindex", "-1");
+    openrouter.focus();
+    await user.keyboard("{ArrowLeft}");
+    expect(local).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByText("Recommended write_cost").parentElement).toHaveTextContent("market");
+  });
+});

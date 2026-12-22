@@ -380,7 +380,7 @@
   width: 20px;
   height: 20px;
   flex: none;
-  border: 2px solid var(--line-strong);
+  border: 2px solid var(--field-border);
   border-radius: 6px;
 }
 .ob-check.is-on .ob-check__box {
@@ -459,6 +459,9 @@
   }
 }
 @media (max-width: 860px) {
+  html:has(.ob-page) {
+    scroll-padding-bottom: 96px;
+  }
   .ob {
     grid-template-columns: 1fr;
     padding-top: var(--s-5);

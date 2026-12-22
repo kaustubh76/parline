@@ -79,7 +79,7 @@ samp {
   background: var(--surface-3);
   color: var(--ink);
   font-size: 0.85em;
-  white-space: nowrap;
+  overflow-wrap: anywhere; /* long identifiers break rather than widen the page (reflow at 320px) */
 }
 
 button,

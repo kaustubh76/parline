@@ -24,6 +24,8 @@
   --surface-3: #2f2152;
   --line: rgb(255 255 255 / 0.08);
   --line-strong: rgb(255 255 255 / 0.16);
+  /* form-control edges: >= 3:1 against field, card and page (WCAG 1.4.11): 3.9 / 3.5 / 4.1 */
+  --field-border: #7d6ca0;
   --scrim: rgb(10 6 18 / 0.72);
 
   /* text */
@@ -91,6 +93,7 @@
   --surface-3: #eee5fb;
   --line: rgb(27 18 48 / 0.1);
   --line-strong: rgb(27 18 48 / 0.2);
+  --field-border: #857599; /* 4.2 / 3.8 / 4.0 */
   --scrim: rgb(27 18 48 / 0.4);
 
   --ink: #1b1230;

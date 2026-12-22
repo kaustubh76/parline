@@ -11,7 +11,7 @@
   display: inline-flex;
   align-items: center;
   height: 34px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--field-border);
   border-radius: var(--radius-sm);
   background: var(--surface);
   overflow: hidden;

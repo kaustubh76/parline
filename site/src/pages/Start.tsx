@@ -57,6 +57,7 @@ export function Start() {
   const [dir, setDir] = useState(1);
   const [moved, setMoved] = useState(false);
   const latest = useRef(state);
+  const shownIndex = useRef(index);
 
   const step = STEPS[index] ?? STEPS[0];
   const errors = blockers(state, step.id);
@@ -69,6 +70,7 @@ export function Start() {
 
   // The URL always names the step shown.
   useEffect(() => {
+    shownIndex.current = index;
     const id = STEPS[index]?.id ?? STEPS[0].id;
     if (window.location.hash !== `#${id}`) window.history.replaceState(null, "", `#${id}`);
   }, [index]);
@@ -78,6 +80,7 @@ export function Start() {
       const wanted = hashStep();
       if (wanted === -1) return; // not a step (e.g. an in-page anchor): stay put
       const next = allowedIndex(latest.current, wanted);
+      if (next === shownIndex.current) return; // same step: nothing moves, focus stays put
       setIndex((cur) => {
         setDir(next >= cur ? 1 : -1);
         return next;

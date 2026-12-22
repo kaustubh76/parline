@@ -16,6 +16,7 @@
   display: grid;
   gap: var(--s-4);
   max-width: 760px;
+  min-width: 0;
 }
 
 .section__title {

@@ -186,7 +186,7 @@
   height: 34px;
   max-width: 100%;
   padding: 0 28px 0 10px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--field-border);
   border-radius: var(--radius-sm);
   background: var(--surface) url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6'><path d='M1 1l4 4 4-4' stroke='%239c8cc0' stroke-width='1.6' fill='none' stroke-linecap='round'/></svg>") no-repeat right 10px center;
   appearance: none;
