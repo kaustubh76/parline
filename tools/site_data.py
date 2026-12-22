@@ -48,7 +48,8 @@ from typing import Any
 
 from parline import conventions as C
 from parline.accounting.ledger import build, classify_run
-from parline.config import FeedConfig, ParlineConfig, WriteCost
+from parline.accounting.par import ParBook
+from parline.config import FeedConfig, ParConfig, ParlineConfig, WriteCost
 from parline.detect.issues import (
     CAUSE_PHRASES,
     blind_spend_event,
@@ -677,6 +678,108 @@ def demo(envelopes: Path, runs_path: Path) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------- writing and checking
+# ---------------------------------------------------------------- the hero's field of runs
+FIELD_SEED = SEED + 1
+FIELD_MIX = (("clean", 54), ("retry", 16), ("detour", 16), ("bloat", 12), ("pricier", 10),
+             ("broken", 12))
+FIELD_SCALES = (0.6, 1.0, 1.6)       # the golden checks the TS ledger at these multiples of par
+FIELD_SOURCE = {"environment": "synthetic", "kind": "synthetic",
+                "label": "synthetic runs · ledgers by Parline's own code"}
+
+
+def _field_case(rng: random.Random, kind: str, i: int) -> dict[str, Any]:
+    """One synthetic run for the hero. Every archetype but "clean" keeps the clean path's
+    three productive model calls, so its excess lands in the cause it is named after:
+    retries of a failed tool are waste, extra rounds are detour, pricier calls are bloat,
+    a billed markup is the provider gap, and a broken path spends everything blind."""
+    tl = _Timeline()
+    base = rng.lognormvariate(math.log(0.00105), 0.16)
+    scale = rng.uniform(1.5, 2.3) if kind == "bloat" else 1.0
+    markup = rng.uniform(1.4, 2.0) if kind == "pricier" else None
+
+    def chat() -> None:
+        mid = round(base * scale * rng.uniform(0.86, 1.14), 7)
+        tl.chat(mid, None if markup is None else round(mid * markup, 7))
+
+    rounds = rng.choice((1, 2, 2, 2, 2, 3)) if kind == "clean" else 2
+    chat()
+    tl.tool("search_repos", "ok")
+    chat()
+    if kind == "retry":
+        for _ in range(rng.randint(2, 4)):
+            tl.tool("get_latest_release", rng.choice(("ratelimit", "timeout", "error")))
+            chat()                     # between a failure and the retry of that tool: waste
+    if rounds >= 2:
+        tl.tool("get_latest_release", "notfound" if kind == "broken" else "ok")
+        chat()
+    if rounds == 3:
+        tl.tool("get_readme", "ok")
+        chat()
+    if kind == "detour":
+        for name in rng.sample(("search_issues", "get_readme", "search_repos"), rng.randint(1, 3)):
+            tl.tool(name, "ok")
+            chat()
+    return {"name": f"run_{i:03d}", "kind": kind, "steps": tl.steps, "broken": kind == "broken",
+            "duration_s": round(rng.uniform(6, 30), 2)}
+
+
+def _field() -> tuple[list[dict[str, Any]], Par]:
+    """The runs, and par computed the hook's way: the clean runs' market cost and model calls
+    go into a real (in-memory) ParBook, which takes the median with its bootstrap interval."""
+    rng = random.Random(FIELD_SEED)
+    kinds = [kind for kind, n in FIELD_MIX for _ in range(n)]
+    rng.shuffle(kinds)
+    runs = [_field_case(rng, kind, i) for i, kind in enumerate(kinds)]
+    book = ParBook(ParConfig(path=None))
+    for run in runs:
+        if run["kind"] == "clean":
+            ledger = build(_steps(run), None, False, run["duration_s"])
+            book.record(AGENT, TASK, ledger.cost_mid, ledger.priced_calls, run["duration_s"])
+    par = book.get(AGENT, TASK)
+    if par is None or par.provisional:
+        raise SystemExit("the field needs a firm par: generate more clean runs")
+    return runs, par
+
+
+def _field_par(par: Par, scale: float) -> dict[str, Any]:
+    return {"cost": par.cost * scale, "calls": par.calls, "duration_s": par.duration_s,
+            "provisional": False}
+
+
+def runs_field() -> dict[str, Any]:
+    """Shipped with the hero: compact steps (chat = ["c", mid, paid], tool = ["t", tool
+    index, outcome]; step i starts at i, ends at i + 0.5, span id c/t + two digits, exactly
+    as _Timeline writes them), so the browser can re-run the ledger at any par."""
+    runs, par = _field()
+
+    def enc(step: Mapping[str, Any]) -> list[Any]:
+        if step["kind"] == "chat":
+            return ["c", step["mid"], step["paid"]]
+        return ["t", TOOLS.index(step["name"]), step["outcome"]]
+
+    return _document(_jsonable({
+        "source": FIELD_SOURCE,
+        "note": "par: a ParBook over the runs generated clean (no failed tool call, all priced)",
+        "par": {"cost": par.cost, "lo": par.lo, "hi": par.hi, "calls": par.calls,
+                "duration_s": par.duration_s, "n": par.n},
+        "tools": list(TOOLS),
+        "runs": [{"kind": r["kind"], "broken": r["broken"], "duration_s": r["duration_s"],
+                  "steps": [enc(s) for s in r["steps"]]} for r in runs],
+    }))
+
+
+def runs_field_golden() -> dict[str, Any]:
+    """Tests only: the Python ledger of every field run at several multiples of par, which
+    is what proves the hero's drag re-computes exactly what Parline would."""
+    runs, par = _field()
+    return _document({
+        "scales": list(FIELD_SCALES),
+        "par_cost": par.cost,
+        "expected": [{str(k): _jsonable(_expected({**r, "par": _field_par(par, k)}))
+                      for k in FIELD_SCALES} for r in runs],
+    })
+
+
 DETERMINISTIC: dict[str, Callable[[], dict[str, Any]]] = {
     "ledger_golden.json": ledger_golden,
     "money_golden.json": money_golden,
@@ -684,6 +787,8 @@ DETERMINISTIC: dict[str, Callable[[], dict[str, Any]]] = {
     "config_schema.json": config_schema,
     "market.json": market,
     "detector.json": detector,
+    "runs_field.json": runs_field,
+    "runs_field_golden.json": runs_field_golden,
 }
 
 

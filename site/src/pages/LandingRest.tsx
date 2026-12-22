@@ -9,6 +9,7 @@ import { Playground } from "../sections/Playground";
 import { Problem } from "../sections/Problem";
 import { SpanInspector } from "../sections/SpanInspector";
 import { Statement } from "../sections/Statement";
+import { TraceSection } from "../sections/TraceSection";
 
 /**
  * Everything below the hero, as its own chunk: the first paint ships only the nav and the
@@ -21,6 +22,7 @@ export default function LandingRest({ onMounted }: { onMounted: () => void }) {
   }, [onMounted]);
   return (
     <>
+      <TraceSection />
       <Problem />
       <HowItWorks />
       <Playground />

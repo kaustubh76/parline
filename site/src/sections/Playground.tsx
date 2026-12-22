@@ -41,6 +41,21 @@ export function Playground() {
     else if (readHashParam(window.location.hash, "run")) toast.show("That run link couldn't be read: showing the worked example", "error");
   }, [toast]);
 
+  // A run sent here while the page is open (the hero's "Open in the playground", or a pasted
+  // link): load it and come into view.
+  useEffect(() => {
+    const onHash = () => {
+      const next = fromHash();
+      if (!next) return;
+      setState(next);
+      setPreset(null);
+      document.getElementById("playground")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      toast.show("Run loaded into the playground", "success");
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, [toast]);
+
   const edit = (next: PlayState) => {
     setState(next);
     setPreset(null);

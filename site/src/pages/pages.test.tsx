@@ -13,9 +13,25 @@ describe("landing", () => {
     expect(screen.getByRole("link", { name: "Skip to content" })).toHaveAttribute("href", "#main");
   });
 
-  it("labels the hero trace's numbers as synthetic", () => {
+  it("labels the hero's runs as synthetic, and the demo trace as scripted", async () => {
     render(<Providers><Landing /></Providers>);
-    expect(screen.getAllByText(/scripted demo · synthetic numbers/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/synthetic runs · ledgers by Parline's own code/).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText(/scripted demo · synthetic numbers/, {}, { timeout: 5000 })).length).toBeGreaterThan(0);
+  });
+
+  it("the hero's par line is a keyboard slider that re-judges the runs", async () => {
+    const { default: userEvent } = await import("@testing-library/user-event");
+    const user = userEvent.setup();
+    render(<Providers><Landing /></Providers>);
+    const slider = screen.getByRole("slider", { name: "Par" });
+    const before = slider.getAttribute("aria-valuetext") ?? "";
+    expect(before).toMatch(/1\.00 times the median of clean runs/);
+    slider.focus();
+    await user.keyboard("{PageDown}{PageDown}");
+    await waitFor(() => expect(slider.getAttribute("aria-valuetext")).not.toBe(before));
+    const over = (t: string | null) => Number(/(\d+) of 120 runs over par/.exec(t ?? "")?.[1]);
+    expect(over(slider.getAttribute("aria-valuetext"))).toBeGreaterThan(over(before)); // lower par: more runs over it
+    expect(screen.getByRole("button", { name: "Snap to median" })).toBeInTheDocument();
   });
 });
 

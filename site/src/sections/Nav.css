@@ -13,7 +13,10 @@
   align-items: center;
   gap: var(--s-4);
   height: 62px;
+  /* explicit width: the .container class would add width: 100% on top of the margins */
+  width: calc(100% - 2 * var(--gutter));
   max-width: calc(var(--container) - 2 * var(--gutter));
+  margin-inline: auto;
   padding-inline: var(--s-3) var(--s-2);
   border: var(--edge-w) solid var(--outline);
   border-radius: var(--radius-lg);
@@ -21,12 +24,6 @@
   box-shadow: var(--hard) var(--hard) 0 0 var(--tactile);
   pointer-events: auto;
   transition: box-shadow var(--dur-section) var(--ease-out-expo), transform var(--dur-section) var(--ease-out-expo);
-}
-@media (max-width: 1280px) {
-  .nav__inner {
-    max-width: none;
-    margin-inline: var(--gutter);
-  }
 }
 .nav.is-scrolled .nav__inner {
   box-shadow: var(--hard-lg) var(--hard-lg) 0 0 var(--tactile);
@@ -67,7 +64,8 @@
   text-decoration: none;
   transition: color var(--dur-small);
 }
-.nav__link span {
+/* the label sits above the sliding pill; the pill itself must stay absolute */
+.nav__link > span:not(.nav__pill) {
   position: relative;
 }
 .nav__link:hover {

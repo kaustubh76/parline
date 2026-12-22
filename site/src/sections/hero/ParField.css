@@ -1,0 +1,307 @@
+.parfield {
+  display: grid;
+  gap: var(--s-4);
+}
+
+/* ---------------------------------------------------------------- counters */
+.parfield__stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--s-2);
+}
+.pstat {
+  display: grid;
+  gap: 2px;
+  padding: var(--s-2) var(--s-3);
+  border: 2px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+.pstat__n {
+  font-family: var(--font-display);
+  font-stretch: var(--display-stretch);
+  font-weight: 800;
+  font-size: clamp(1.4rem, 1rem + 1.2vw, 2rem);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.pstat__label {
+  font-size: var(--text-xs);
+  font-weight: 650;
+  color: var(--ink-muted);
+}
+.pstat--over .pstat__n { color: var(--band-yellow); }
+.pstat--blind .pstat__n { color: #ff8fbf; }
+.pstat--usd .pstat__n { color: var(--ink); }
+.pstat--issues .pstat__n { color: #8ff0d2; }
+
+/* ---------------------------------------------------------------- the cause strip */
+.parfield__causes {
+  display: grid;
+  gap: var(--s-2);
+}
+.causestrip {
+  display: flex;
+  gap: 2px;
+  height: 10px;
+  border-radius: 5px;
+  overflow: hidden;
+}
+.causestrip__seg {
+  min-width: 3px;
+  flex-basis: 0;
+}
+.causestrip__seg--failure { background: var(--c-failure); }
+.causestrip__seg--waste { background: var(--c-waste); }
+.causestrip__seg--detour { background: var(--c-detour); }
+.causestrip__seg--bloat { background: var(--c-bloat); }
+.causestrip__seg--provider { background: var(--c-provider); }
+.causelist {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1) var(--s-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+}
+.causelist b {
+  font-weight: 700;
+}
+.causelist__neg {
+  opacity: 0.85;
+}
+.causelist__neg .cause-swatch {
+  background: transparent !important;
+  box-shadow: inset 0 0 0 2px var(--c-bloat);
+}
+
+/* ---------------------------------------------------------------- the plot */
+.parfield__plot {
+  position: relative;
+  height: clamp(240px, 18vw + 120px, 380px);
+  border-radius: var(--radius-md);
+  background:
+    linear-gradient(rgb(255 255 255 / 0.04) 1px, transparent 1px) 0 0 / 100% 25%,
+    #170e2c;
+  border: 2px solid var(--line-strong);
+  touch-action: pan-y;
+  cursor: crosshair;
+  outline-offset: 4px;
+}
+.parfield__svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.parfield__band {
+  fill: rgb(255 210 63 / 0.07);
+}
+
+.bar {
+  transition: opacity var(--dur-small) var(--ease-out-expo);
+}
+.bar--dim {
+  opacity: 0.42;
+}
+.bar__base {
+  fill: rgb(201 188 232 / 0.26);
+}
+.bar--focus .bar__base {
+  fill: rgb(201 188 232 / 0.5);
+}
+.bar__seg--failure { fill: var(--c-failure); }
+.bar__seg--waste { fill: var(--c-waste); }
+.bar__seg--detour { fill: var(--c-detour); }
+.bar__seg--bloat { fill: var(--c-bloat); }
+.bar__seg--provider { fill: var(--c-provider); }
+
+/* a bar that crosses above the line pops up from the line */
+.bar__pop {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: bar-pop 0.42s var(--ease-spring);
+}
+@keyframes bar-pop {
+  from {
+    transform: scaleY(0.35);
+  }
+}
+
+.parfield__median {
+  stroke: rgb(255 255 255 / 0.4);
+  stroke-width: 1.5;
+  stroke-dasharray: 3 5;
+}
+.parfield__line {
+  stroke: var(--band-yellow);
+  stroke-width: 3;
+  stroke-dasharray: 10 6;
+}
+.is-dragging .parfield__line {
+  stroke-width: 4;
+}
+
+.parfield__median-label {
+  position: absolute;
+  left: 10px;
+  transform: translateY(-120%);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: rgb(255 255 255 / 0.7);
+  pointer-events: none;
+}
+
+/* the grab zone: 32px tall around the line, all the way across */
+.parfield__grab {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 32px;
+  transform: translateY(-50%);
+  cursor: ns-resize;
+  touch-action: none;
+}
+.parfield__handle {
+  position: absolute;
+  right: -6px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 2px solid var(--edge);
+  border-radius: 10px;
+  background: var(--band-yellow);
+  color: #150c29;
+  font-weight: 750;
+  font-size: var(--text-sm);
+  box-shadow: 3px 3px 0 0 var(--edge);
+  cursor: grab;
+  transition: transform var(--dur-micro) var(--ease-out-expo), box-shadow var(--dur-micro);
+}
+.parfield__handle:hover {
+  transform: translateY(calc(-50% - 1px)) translateX(-1px);
+  box-shadow: 4px 4px 0 0 var(--edge);
+}
+.is-dragging .parfield__handle {
+  cursor: grabbing;
+  transform: translateY(-50%) scale(1.06);
+}
+.parfield__handle:focus-visible {
+  outline: 3px solid #ffffff;
+  outline-offset: 3px;
+}
+.parfield__handle-k {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+/* hover tooltip */
+.parfield__tip {
+  position: absolute;
+  z-index: 3;
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+  min-width: 180px;
+  padding: 10px 12px;
+  border: 2px solid var(--edge);
+  border-radius: 12px;
+  background: var(--paper);
+  color: #150c29;
+  font-size: var(--text-sm);
+  box-shadow: 4px 4px 0 0 var(--edge);
+  translate: -50% calc(-100% - 14px);
+  pointer-events: none;
+}
+.parfield__tip.is-left {
+  translate: calc(-100% + 24px) calc(-100% - 14px);
+}
+.parfield__tip-head {
+  font-weight: 750;
+}
+
+/* a pinned run */
+.runcard {
+  overflow: hidden;
+}
+.runcard__inner {
+  display: grid;
+  gap: var(--s-2);
+  padding: var(--s-4);
+  border: 2px solid var(--edge);
+  border-radius: var(--radius-md);
+  background: var(--paper);
+  color: var(--ink);
+}
+.runcard__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+}
+.runcard__close {
+  margin-left: auto;
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 2px solid var(--edge);
+  border-radius: 8px;
+  background: var(--paper-2);
+  color: var(--ink);
+}
+.runcard__line {
+  font-size: var(--text-sm);
+  color: var(--ink-muted);
+}
+.runcard__issue {
+  font-size: var(--text-sm);
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+.runcard__issue-k {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: #150c29;
+  color: #ffffff;
+  font-size: 11px;
+}
+.runcard__actions {
+  display: flex;
+  gap: var(--s-3);
+  margin-top: var(--s-1);
+}
+
+/* footer: hint, snap, par note, data label */
+.parfield__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-4);
+  font-size: var(--text-sm);
+}
+.parfield__parnote {
+  color: var(--ink-muted);
+  font-size: var(--text-xs);
+}
+
+@media (max-width: 640px) {
+  .parfield__stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .parfield__handle {
+    right: 0;
+  }
+}
