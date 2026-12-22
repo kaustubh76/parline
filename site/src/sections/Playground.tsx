@@ -1,8 +1,9 @@
-import { MessageSquare, RotateCcw, Share2, Wrench } from "lucide-react";
+import { CircleCheck, EyeOff, Maximize2, MessageSquare, Repeat, RotateCcw, Server, Share2, Shuffle, Wrench, type LucideIcon } from "lucide-react";
 import { m } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
+import { Hint } from "../components/Hint";
 import { Section } from "../components/Section";
 import { Toggle } from "../components/Toggle";
 import { useToast } from "../components/Toast";
@@ -24,6 +25,16 @@ const VERDICT_WORDS: Record<string, string> = {
   no_par_yet: "no par yet", unpriced: "unpriced",
 };
 
+/** Each example run as a tile: an icon and a colour, so the six read apart at a glance. */
+const TILE: Record<string, { icon: LucideIcon; tone: string }> = {
+  "appendix-a": { icon: Shuffle, tone: "pink" },
+  clean: { icon: CircleCheck, tone: "mint" },
+  "retry-storm": { icon: Repeat, tone: "orange" },
+  "pricier-host": { icon: Server, tone: "violet" },
+  blind: { icon: EyeOff, tone: "paper" },
+  "fewer-turns": { icon: Maximize2, tone: "pink" },
+};
+
 function fromHash(): PlayState | null {
   if (typeof window === "undefined") return null;
   const enc = readHashParam(window.location.hash, "run");
@@ -35,6 +46,7 @@ export function Playground() {
   const [state, setState] = useState<PlayState>(() => fromHash() ?? presetState(DEFAULT_PRESET));
   const [preset, setPreset] = useState<string | null>(() => (fromHash() ? null : DEFAULT_PRESET));
   const evaluation = useMemo(() => evaluate(state), [state]);
+  const [touched, setTouched] = useState(false);
 
   useEffect(() => {
     if (fromHash()) document.getElementById("playground")?.scrollIntoView();
@@ -59,10 +71,12 @@ export function Playground() {
   const edit = (next: PlayState) => {
     setState(next);
     setPreset(null);
+    setTouched(true);
   };
   const choose = (id: string) => {
     setState(presetState(id));
     setPreset(id);
+    setTouched(true);
   };
   const add = (kind: "chat" | "tool") => {
     if (state.steps.length >= MAX_STEPS) return;
@@ -88,14 +102,30 @@ export function Playground() {
       id="playground"
       eyebrow="Ledger playground"
       title={<>Where did the money <span className="gradient-text">above par</span> go?</>}
-      lede="Build a run, set its par, and watch the over-par split recompute: waste, detour, bloat and provider always add up to exactly actual − par. This is Parline's own ledger, ported and checked against the Python on 300+ runs."
+      lede="Pick a run, then break it: reorder steps, fail a tool, change par. Waste, detour, bloat and provider always add up to exactly actual − par. This is Parline's own ledger, checked against the Python on 300+ runs."
+      tone="yellow"
+      edge="zigzag"
+      hint={<Hint done={touched}>Pick a run, then break it</Hint>}
     >
       <div className="pg-presets" role="group" aria-label="Example runs">
-        {PRESETS.map((p) => (
-          <Button key={p.id} size="sm" variant={preset === p.id ? "primary" : "secondary"} pressed={preset === p.id} onClick={() => choose(p.id)}>
-            {p.label}
-          </Button>
-        ))}
+        {PRESETS.map((p) => {
+          const tile = TILE[p.id] ?? { icon: Shuffle, tone: "paper" };
+          const on = preset === p.id;
+          return (
+            <m.button
+              key={p.id}
+              type="button"
+              className={`pg-tile pg-tile--${tile.tone}${on ? " is-on" : ""}`}
+              aria-pressed={on}
+              onClick={() => choose(p.id)}
+              whileTap={{ scale: 0.96 }}
+              transition={spring.snappy}
+            >
+              <span className="pg-tile__icon" aria-hidden="true"><tile.icon size={18} /></span>
+              <span className="pg-tile__label">{p.label}</span>
+            </m.button>
+          );
+        })}
       </div>
       <m.p key={preset ?? "custom"} className="pg-preset-hint muted" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={spring.snappy}>
         {current ? current.hint : "Your own run. Share it with the button on the right."}
@@ -132,7 +162,9 @@ export function Playground() {
           </div>
         </Card>
 
-        <Card className="pg-out" spotlight={false}>
+        <Card className="pg-out screen" spotlight={false}>
+          {/* a shockwave each time the verdict or the money over par changes */}
+          <span key={`${verdict}:${ledger.over_par ?? "none"}`} className={`pg-burst pg-burst--${ledger.dominant}`} aria-hidden="true" />
           <div className="pg-out__head">
             <h3 className="pg-h">The ledger</h3>
             <div className="pg-out__actions">

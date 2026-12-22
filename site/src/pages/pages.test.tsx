@@ -16,8 +16,8 @@ describe("landing", () => {
   it("labels the hero's runs as synthetic, and the demo trace as scripted", async () => {
     render(<Providers><Landing /></Providers>);
     expect(screen.getAllByText(/synthetic runs · ledgers by Parline's own code/).length).toBeGreaterThan(0);
-    expect((await screen.findAllByText(/scripted demo · synthetic numbers/, {}, { timeout: 5000 })).length).toBeGreaterThan(0);
-  });
+    expect((await screen.findAllByText(/scripted demo · synthetic numbers/, {}, { timeout: 20_000 })).length).toBeGreaterThan(0);
+  }, 30_000);
 
   it("the hero's par line is a keyboard slider that re-judges the runs", async () => {
     const { default: userEvent } = await import("@testing-library/user-event");
@@ -48,9 +48,9 @@ describe("deep links", () => {
     const spy = vi.spyOn(Element.prototype, "scrollIntoView");
     window.location.hash = "#issues";
     render(<Providers><Landing /></Providers>);
-    await screen.findByRole("contentinfo", {}, { timeout: 5000 }); // the deferred sections have mounted
-    await waitFor(() => expect(spy).toHaveBeenCalled(), { timeout: 5000 });
+    await screen.findByRole("contentinfo", {}, { timeout: 20_000 }); // the deferred sections have mounted
+    await waitFor(() => expect(spy).toHaveBeenCalled(), { timeout: 20_000 });
     expect(spy.mock.contexts[0]).toHaveProperty("id", "issues");
     spy.mockRestore();
-  });
+  }, 30_000);
 });

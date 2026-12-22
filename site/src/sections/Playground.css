@@ -1,8 +1,64 @@
+/* example runs as chunky tiles: outline, hard shadow, press in when chosen */
 .pg-presets {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-2);
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--s-3);
 }
+.pg-tile {
+  --tile-bg: var(--paper);
+  --tile-ink: #150c29;
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  align-content: start;
+  min-height: 92px;
+  padding: 14px 14px 12px;
+  border: var(--edge-w) solid var(--edge);
+  border-radius: var(--radius-md);
+  background: var(--tile-bg);
+  color: var(--tile-ink);
+  font-weight: 750;
+  font-size: var(--text-sm);
+  text-align: left;
+  box-shadow: var(--hard) var(--hard) 0 0 var(--edge);
+  transition: transform var(--dur-micro) var(--ease-out-expo), box-shadow var(--dur-micro) var(--ease-out-expo);
+}
+.pg-tile:hover {
+  transform: translate(-2px, -2px);
+  box-shadow: calc(var(--hard) + 2px) calc(var(--hard) + 2px) 0 0 var(--edge);
+}
+.pg-tile.is-on {
+  transform: translate(var(--hard), var(--hard));
+  box-shadow: 0 0 0 0 var(--edge);
+  outline: 3px solid var(--edge);
+  outline-offset: -7px;
+}
+.pg-tile:focus-visible {
+  outline: 3px solid var(--edge);
+  outline-offset: 3px;
+}
+.pg-tile__icon {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 2px solid var(--edge);
+  border-radius: 9px;
+  background: rgb(255 255 255 / 0.55);
+}
+.pg-tile__label {
+  font-family: var(--font-display);
+  font-stretch: var(--display-stretch);
+  font-weight: 800;
+  font-size: 1.15rem;
+  line-height: 1.05;
+}
+.pg-tile--pink { --tile-bg: var(--band-pink); }
+.pg-tile--mint { --tile-bg: var(--band-mint); }
+.pg-tile--orange { --tile-bg: var(--band-orange); }
+.pg-tile--violet { --tile-bg: var(--band-violet); --tile-ink: #ffffff; }
+.pg-tile--violet .pg-tile__icon { background: rgb(255 255 255 / 0.2); }
+.pg-tile--paper { --tile-bg: var(--paper); }
 .pg-preset-hint {
   margin: var(--s-3) 0 var(--s-5);
   min-height: 1.6em;
@@ -65,18 +121,36 @@
   margin: 0;
   padding: 0;
 }
+/* steps are chunky span blocks with a stripe for their kind; one lifts while dragged */
 .pg-step {
   position: relative;
   display: grid;
   grid-template-columns: auto auto auto minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--s-2);
-  min-height: 48px;
-  padding: 6px var(--s-2) 6px 4px;
-  border: 1px solid var(--line);
+  min-height: 52px;
+  padding: 6px var(--s-2) 6px 10px;
+  border: 2px solid var(--outline);
   border-radius: var(--radius-md);
-  background: var(--surface-2);
-  transition: border-color var(--dur-small), background-color var(--dur-small);
+  background: var(--surface);
+  transition: border-color var(--dur-small), background-color var(--dur-small), box-shadow var(--dur-small);
+}
+.pg-step::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 8px;
+  bottom: 8px;
+  width: 4px;
+  border-radius: 2px;
+  background: var(--c-detour);
+}
+.pg-step--chat::before {
+  background: var(--c-bloat);
+}
+.pg-step[data-dragging],
+.pg-step:active:not(:focus-within) {
+  box-shadow: 5px 5px 0 0 var(--tactile);
 }
 .pg-step:focus-visible {
   outline: 2px solid var(--focus);
@@ -90,7 +164,7 @@
   background: color-mix(in srgb, var(--c-waste) 10%, var(--surface-2));
 }
 .pg-step.is-top {
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand-pink) 70%, transparent);
+  box-shadow: 4px 4px 0 0 var(--band-pink);
 }
 .pg-step__grip {
   display: inline-grid;
@@ -423,4 +497,44 @@
   .pg-figures {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+/* ------------------------------------------------------------- the ledger screen */
+.pg-out {
+  overflow: hidden;
+}
+/* A ring that bursts from behind the verdict each time the ledger changes: in the dominant
+   cause's colour. Transform and opacity only; reduced motion removes it (base.css). */
+.pg-burst {
+  position: absolute;
+  z-index: 0;
+  right: 18%;
+  bottom: 38%;
+  width: 280px;
+  height: 280px;
+  margin: -140px;
+  border-radius: 50%;
+  border: 3px solid var(--burst, var(--band-yellow));
+  opacity: 0;
+  pointer-events: none;
+  animation: pg-burst 0.9s var(--ease-out-expo);
+}
+.pg-burst--waste { --burst: var(--c-waste); }
+.pg-burst--detour { --burst: var(--c-detour); }
+.pg-burst--bloat { --burst: var(--c-bloat); }
+.pg-burst--provider { --burst: var(--c-provider); }
+.pg-burst--failure { --burst: var(--c-failure); }
+@keyframes pg-burst {
+  from {
+    opacity: 0.85;
+    transform: scale(0.15);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.6);
+  }
+}
+.pg-out > :not(.pg-burst):not(.sr-only) {
+  position: relative;
+  z-index: 1;
 }
