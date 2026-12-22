@@ -230,7 +230,10 @@ def github_checks(client: httpx.Client, token_set: bool) -> list[Row]:
     issues = sorted({q.expect_repo for q in QUESTIONS if q.task != "release_lookup"})
     with ThreadPoolExecutor(max_workers=PROBES) as pool:     # independent requests
         auth = pool.submit(_get, client, f"{GITHUB}/rate_limit")
-        probes = [pool.submit(_get, client, f"{GITHUB}/rate_limit", 1) for _ in range(PROBES)]
+        # probes get their own query string: still the quota-free endpoint, but never
+        # mistaken for the auth call (in logs, or in a test that drops only probes)
+        probes = [pool.submit(_get, client, f"{GITHUB}/rate_limit?probe={i}", 1)
+                  for i in range(PROBES)]
         tags = {r: pool.submit(_get, client, f"{GITHUB}/repos/{r}/releases/latest")
                 for r in releases}
         found = {r: pool.submit(_get, client, f"{GITHUB}/repos/{r}") for r in issues}

@@ -145,7 +145,7 @@ def github(drop_probes=0, tag="v1.2.3"):
         seen.append(request)
         path = request.url.path
         if path == "/rate_limit":
-            if drops["n"] and len(seen) > 1:          # keep the auth call, drop some probes
+            if drops["n"] and "probe" in request.url.params:      # drop probes, never auth
                 drops["n"] -= 1
                 raise httpx.ConnectTimeout("no SYN-ACK", request=request)
             return httpx.Response(200, json=RATE)
@@ -218,3 +218,26 @@ def test_exit_code_and_summary():
     assert pf.exit_code(rows) == 0 and "0 FAIL, 1 WARN, 1 PASS: ready" in pf.render(rows)
     rows.append(pf.Row("a", "z", "FAIL", ""))
     assert pf.exit_code(rows) == 1
+
+
+def test_dropped_probes_are_counted_exactly_whatever_the_order(monkeypatch):
+    """Regression (flaky 1 run in 3 on a loaded machine): the auth call and the probes hit
+    the same URL concurrently, so when a probe reached GitHub first the auth call's retries
+    were counted as dropped probes ("2/10" instead of "3/10"). Force that order."""
+    import threading
+
+    client, seen = github(drop_probes=3)
+    first_probe = threading.Event()
+    real_get = pf._get
+
+    def ordered_get(c, url, attempts=pf.net.CONNECT_ATTEMPTS):
+        if url.endswith("/rate_limit") and attempts != 1:           # the auth call...
+            first_probe.wait(2)                                      # ...goes after a probe
+        else:
+            first_probe.set()
+        return real_get(c, url, attempts)
+
+    monkeypatch.setattr(pf, "_get", ordered_get)
+    rows = pf.github_checks(client, token_set=True)
+    assert status(rows, "token") == "PASS"
+    assert "3/10 connections dropped" in next(r.detail for r in rows if r.check == "reachable")
