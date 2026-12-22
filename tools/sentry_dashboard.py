@@ -1,14 +1,20 @@
 """The Parline dashboard (spec section 13) as code.
 
     python tools/sentry_dashboard.py validate --project acr-rm/parline-wiring --env wiring
-    python tools/sentry_dashboard.py create   --project acr-rm/parline-wiring --title-suffix " (wiring)"
-    python tools/sentry_dashboard.py create   --project acr-rm/parline
+    python tools/sentry_dashboard.py create   --project acr-rm/parline-wiring --title-suffix " (wiring)" --environment wiring
+    python tools/sentry_dashboard.py create   --project acr-rm/parline --environment challenge
 
 ``validate`` runs every widget's exact query through Explore and prints how many rows
 it returns, so a typo or an untyped numeric field fails here and not on a blank widget.
-``create`` is idempotent: if a dashboard with the title exists it is reported and left
-alone (no edits, no deletes). Numeric ``parline.*`` fields use the typed form
+``create`` is idempotent: if a dashboard with the title exists its widgets are left alone
+(no widget edits, no deletes). Numeric ``parline.*`` fields use the typed form
 ``tags[<name>,number]``, the only form Sentry aggregates (ADR-0001, platform check 2).
+
+``--environment`` saves the dashboard's environment filter, on a new or an existing
+dashboard, so the post's numbers come from one environment only: the main project also
+holds the spike (``spike``) and the pilot (``pilot``), whose releases would otherwise appear
+as extra series in every "by release" widget. It is a partial update of that one field;
+the dashboard's revisions (``sentry dashboard revisions``) are the way back.
 
 Layout (6-column grid): three KPIs; spend vs par and over-par by cause; verdicts and
 efficiency by release; blind spend by task; hidden tool failures.
@@ -110,11 +116,16 @@ def find(cli: SentryCli, project: str, title: str) -> dict[str, object] | None:
     return next((d for d in rows if d.get("title") == title), None)
 
 
-def create(cli: SentryCli, project: str, title: str) -> int:
+def create(cli: SentryCli, project: str, title: str, environment: str | None = None) -> int:
     existing = find(cli, project, title)
     if existing:
-        print(f"exists, left unchanged: {title} (id {existing.get('id')})")
-        return 0
+        dash_id = str(existing.get("id"))
+        print(f"exists, widgets left unchanged: {title} (id {dash_id})")
+        if environment:
+            scope_environment(cli, project, dash_id, environment)
+        problems = verify(cli, project, dash_id, environment)
+        print("  verified" if not problems else f"  VERIFY FAILED: {'; '.join(problems)}")
+        return 1 if problems else 0
     made = cli.json("dashboard", "create", project, title, "--fields", "id,url")
     dash_id = str(made["id"])
     for w in WIDGETS:
@@ -131,26 +142,51 @@ def create(cli: SentryCli, project: str, title: str) -> int:
             args += ["--limit", str(w.limit)]
         cli.json(*args, "--fields", "url")
         print(f"  added {w.display:<10} {w.title}")
-    problems = verify(cli, project, dash_id)
+    if environment:
+        scope_environment(cli, project, dash_id, environment)
+    problems = verify(cli, project, dash_id, environment)
     print(f"created: {title} → {made.get('url')}"
           + ("" if not problems else f"\n  VERIFY FAILED: {'; '.join(problems)}"))
     return 1 if problems else 0
 
 
-def verify(cli: SentryCli, project: str, dash_id: str) -> list[str]:
-    """Read the stored dashboard back through the API: scoped to the project, all widgets.
+def _url(project: str, dash_id: str) -> str:
+    return f"/api/0/organizations/{project.split('/')[0]}/dashboards/{dash_id}/"
+
+
+def scope_environment(cli: SentryCli, project: str, dash_id: str, environment: str) -> None:
+    """Save the dashboard's environment filter: a partial update of that field only."""
+    stored = cli.api(_url(project, dash_id))
+    if stored.get("environment") == [environment]:
+        print(f"  environment already {environment}")
+        return
+    cli.api(_url(project, dash_id), method="PUT", data={"environment": [environment]})
+    print(f"  environment {stored.get('environment') or 'all'} → {environment}")
+
+
+def problems_in(stored: dict[str, object], project_id: int,
+                environment: str | None) -> list[str]:
+    """What is wrong with a stored dashboard: scope, environment, widget count."""
+    problems = []
+    if stored.get("projects") != [project_id]:
+        problems.append(f"projects {stored.get('projects')} != [{project_id}]")
+    if environment is not None and stored.get("environment") != [environment]:
+        problems.append(f"environment {stored.get('environment')} != [{environment!r}]")
+    widgets = stored.get("widgets")
+    n = len(widgets) if isinstance(widgets, list) else 0
+    if n != len(WIDGETS):
+        problems.append(f"{n} widgets, expected {len(WIDGETS)}")
+    return problems
+
+
+def verify(cli: SentryCli, project: str, dash_id: str,
+           environment: str | None = None) -> list[str]:
+    """Read the stored dashboard back through the API.
 
     (``sentry dashboard view --fields projects`` prints None even when the filter is set, so
     the raw API is the source of truth here.)"""
-    org, slug = project.split("/")
     project_id = int(cli.json("project", "view", project, "--fields", "id")[0]["id"])
-    stored = cli.api(f"/api/0/organizations/{org}/dashboards/{dash_id}/")
-    problems = []
-    if stored.get("projects") != [project_id]:
-        problems.append(f"projects {stored.get('projects')} != [{project_id}] ({slug})")
-    if len(stored.get("widgets") or []) != len(WIDGETS):
-        problems.append(f"{len(stored.get('widgets') or [])} widgets, expected {len(WIDGETS)}")
-    return problems
+    return problems_in(cli.api(_url(project, dash_id)), project_id, environment)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -163,6 +199,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     c = sub.add_parser("create")
     c.add_argument("--project", required=True)
     c.add_argument("--title-suffix", default="")
+    c.add_argument("--environment", help="save this environment as the dashboard's filter")
     args = p.parse_args(argv)
     try:
         cli = SentryCli()
@@ -170,7 +207,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             bad = validate(cli, args.project, args.env, args.period)
             print(f"{len(WIDGETS) - bad}/{len(WIDGETS)} widget queries valid")
             return 1 if bad else 0
-        return create(cli, args.project, TITLE + args.title_suffix)
+        return create(cli, args.project, TITLE + args.title_suffix, args.environment)
     except CliError as exc:
         print(f"sentry_dashboard: {exc}", file=sys.stderr)
         return 2

@@ -218,9 +218,12 @@ class SentryCli:
         """A CLI command's ``--json`` output."""
         return self._run(*args, "--json")
 
-    def api(self, path: str) -> Any:
+    def api(self, path: str, method: str = "GET", data: dict[str, Any] | None = None) -> Any:
         """A raw REST response (``sentry api`` prints the body as is; no ``--json``)."""
-        return self._run("api", path)
+        extra: list[str] = ["--method", method] if method != "GET" else []
+        if data is not None:
+            extra += ["--data", json.dumps(data)]
+        return self._run("api", path, *extra)
 
     def _run(self, *args: str) -> Any:
         proc = subprocess.run([self.exe, *args], capture_output=True, text=True,
