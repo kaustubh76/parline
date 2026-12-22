@@ -1,0 +1,107 @@
+.btn {
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  font-weight: 650;
+  letter-spacing: -0.005em;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color var(--dur-small) var(--ease-out-expo),
+    border-color var(--dur-small) var(--ease-out-expo),
+    box-shadow var(--dur-small) var(--ease-out-expo),
+    color var(--dur-small) var(--ease-out-expo);
+}
+
+.btn--sm {
+  min-height: 34px;
+  padding: 0 var(--s-3);
+  font-size: var(--text-sm);
+}
+.btn--md {
+  min-height: 44px;
+  padding: 0 var(--s-5);
+  font-size: 0.95rem;
+}
+.btn--lg {
+  min-height: 54px;
+  padding: 0 var(--s-6);
+  font-size: var(--text-lg);
+}
+
+.btn--primary {
+  background: var(--cta-gradient);
+  color: var(--cta-ink);
+  box-shadow: var(--glow-violet);
+}
+.btn--primary:hover {
+  box-shadow: 0 0 0 1px rgb(233 71 155 / 0.45), 0 18px 50px -14px rgb(233 71 155 / 0.6);
+}
+
+.btn--secondary {
+  background: var(--surface-2);
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+.btn--secondary:hover {
+  background: var(--surface-3);
+  border-color: color-mix(in srgb, var(--brand-violet) 55%, var(--line-strong));
+}
+
+.btn--ghost {
+  background: transparent;
+  color: var(--ink-muted);
+}
+.btn--ghost:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+.btn--ghost[aria-pressed="true"] {
+  background: var(--surface-3);
+  color: var(--ink);
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  box-shadow: none;
+}
+
+.btn__icon {
+  display: inline-flex;
+  flex: none;
+}
+
+.btn__label {
+  position: relative;
+}
+
+.btn__sheen {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(110deg, transparent 20%, rgb(255 255 255 / 0.28) 45%, transparent 70%);
+  transform: translateX(-120%);
+  pointer-events: none;
+}
+.btn--primary:hover .btn__sheen {
+  transform: translateX(120%);
+  transition: transform 700ms var(--ease-out-expo);
+}
+
+.btn__spin {
+  animation: btn-spin 0.9s linear infinite;
+}
+@keyframes btn-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

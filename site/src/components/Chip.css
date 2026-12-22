@@ -1,0 +1,105 @@
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  min-height: 28px;
+  padding: 0 var(--s-2) 0 var(--s-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-weight: 500;
+}
+.chip--accent {
+  border-color: color-mix(in srgb, var(--brand-violet) 50%, transparent);
+  background: color-mix(in srgb, var(--brand-violet) 14%, var(--surface-2));
+}
+.chip__x {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink-muted);
+}
+.chip__x:hover {
+  background: var(--surface-3);
+  color: var(--ink);
+}
+
+.cause-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.cause-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  flex: none;
+}
+.cause-swatch--failure {
+  background: var(--c-failure);
+}
+.cause-swatch--waste {
+  background: var(--c-waste);
+}
+.cause-swatch--detour {
+  background: var(--c-detour);
+}
+.cause-swatch--bloat {
+  background: var(--c-bloat);
+}
+.cause-swatch--provider {
+  background: var(--c-provider);
+}
+
+.verdict {
+  --tone: var(--s-neutral);
+  --tone-ink: var(--s-neutral-ink);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  padding: 0 var(--s-3) 0 var(--s-2);
+  border: 1px solid color-mix(in srgb, var(--tone) 55%, transparent);
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--tone) 14%, transparent);
+  color: var(--tone-ink);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+.verdict--lg {
+  min-height: 34px;
+  padding: 0 var(--s-4) 0 var(--s-3);
+  font-size: var(--text-sm);
+}
+.verdict__icon {
+  display: inline-flex;
+}
+.verdict--good {
+  --tone: var(--s-good);
+  --tone-ink: var(--s-good-ink);
+}
+.verdict--warning {
+  --tone: var(--s-warning);
+  --tone-ink: var(--s-warning-ink);
+}
+.verdict--serious {
+  --tone: var(--s-serious);
+  --tone-ink: var(--s-serious-ink);
+}
+.verdict--critical {
+  --tone: var(--s-critical);
+  --tone-ink: var(--s-critical-ink);
+  background-image: repeating-linear-gradient(135deg, color-mix(in srgb, var(--tone) 18%, transparent) 0 6px, transparent 6px 12px);
+}

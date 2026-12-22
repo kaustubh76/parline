@@ -1,0 +1,20 @@
+.source {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px var(--s-3) 3px var(--s-2);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-pill);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--ink-muted);
+  background: var(--surface-2);
+  cursor: help;
+}
+.source--real {
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--s-good) 60%, transparent);
+  color: var(--s-good-ink);
+}

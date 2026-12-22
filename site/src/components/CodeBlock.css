@@ -1,0 +1,117 @@
+.code {
+  --code-pad: var(--s-4);
+  margin: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  background: var(--code-bg);
+  color: var(--code-ink);
+  box-shadow: var(--shadow-2);
+  overflow: hidden;
+}
+
+.code__bar {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  padding: var(--s-2) var(--s-2) var(--s-2) var(--s-4);
+  border-bottom: 1px solid rgb(255 255 255 / 0.07);
+  background: rgb(255 255 255 / 0.025);
+}
+
+.code__dots {
+  display: inline-flex;
+  gap: 6px;
+}
+.code__dots i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.16);
+}
+.code__dots i:nth-child(1) {
+  background: #e24d8b;
+}
+.code__dots i:nth-child(2) {
+  background: #ffb020;
+}
+.code__dots i:nth-child(3) {
+  background: #3ddc58;
+}
+
+.code__title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: #b8a8d9;
+}
+
+.code__body {
+  position: relative;
+}
+
+.code__pre {
+  margin: 0;
+  padding: var(--code-pad);
+  overflow-x: auto;
+  font-size: 0.84rem;
+  line-height: 1.65;
+  tab-size: 4;
+  scrollbar-width: thin;
+}
+
+.code__pre:focus-visible {
+  outline-offset: -3px;
+}
+
+.code__flash {
+  position: absolute;
+  left: 0;
+  right: 0;
+  font-size: 0.84rem;
+  background: linear-gradient(90deg, rgb(255 210 63 / 0.28), rgb(233 71 155 / 0.12) 60%, transparent);
+  transform-origin: left center;
+  pointer-events: none;
+}
+
+.code-tabs__list {
+  display: flex;
+  gap: var(--s-1);
+  margin-bottom: var(--s-3);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.code-tabs__tab {
+  position: relative;
+  padding: var(--s-2) var(--s-3);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  white-space: nowrap;
+  transition: color var(--dur-small);
+}
+.code-tabs__tab:hover,
+.code-tabs__tab[aria-selected="true"] {
+  color: var(--ink);
+}
+.code-tabs__num {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--ink-faint);
+}
+.code-tabs__underline {
+  position: absolute;
+  left: var(--s-3);
+  right: var(--s-3);
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--brand-gradient);
+}

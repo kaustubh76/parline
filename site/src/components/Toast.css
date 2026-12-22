@@ -1,0 +1,27 @@
+.toasts {
+  position: fixed;
+  left: 50%;
+  bottom: max(var(--s-5), env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 150;
+  display: grid;
+  gap: var(--s-2);
+  justify-items: center;
+  pointer-events: none;
+}
+
+.toast {
+  padding: var(--s-2) var(--s-4);
+  border-radius: var(--radius-pill);
+  background: var(--ink);
+  color: var(--ink-inverse);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  box-shadow: var(--shadow-2);
+  white-space: nowrap;
+}
+
+.toast--error {
+  background: var(--s-critical-ink);
+  color: #fff;
+}

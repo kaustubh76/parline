@@ -1,11 +1,22 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="dark light" />
     <title>Get started with Parline</title>
     <meta name="description" content="Add Parline to a Python agent traced with Sentry: install, one line in sentry_sdk.init, a task label per run, and the queries that show where the money went." />
+    <script>
+      /* theme before first paint: saved choice, else the OS, else dark (no flash) */
+      (function () {
+        try {
+          var s = JSON.parse(localStorage.getItem("parline:theme") || "null");
+          var t = s && s.v === 1 && (s.data === "light" || s.data === "dark") ? s.data
+            : matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+          document.documentElement.dataset.theme = t;
+        } catch (e) { document.documentElement.dataset.theme = "dark"; }
+      })();
+    </script>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   </head>
   <body>

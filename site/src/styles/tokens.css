@@ -1,0 +1,176 @@
+/*
+ * Parline design tokens. Dark is the default; [data-theme="light"] swaps every value.
+ *
+ * Cause colours (the five shortfall components) are a categorical palette, validated with
+ * the dataviz skill's validate_palette.js in fixed order failure > waste > detour > bloat >
+ * provider: dark passes every gate on #241840 and #120B1F (worst adjacent CVD ΔE 11.1,
+ * normal-vision ≥ 20.5, contrast ≥ 3:1); light passes on #FFFFFF with three slots below 3:1,
+ * so every segment carries a visible name label (the relief rule). Red next to amber fails
+ * deuteranopia (ΔE 7.1), which is why failure is hot pink, not red.
+ *
+ * Verdicts use the reserved status palette, always with an icon and a label.
+ * Text pairs were measured (WCAG 2 ratio): ink 14.8:1, muted 7.5:1, faint 5.4:1 on cards.
+ */
+
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* surfaces */
+  --bg: #120b1f;
+  --bg-2: #160e27;
+  --surface: #1b1230;
+  --surface-2: #241840;
+  --surface-3: #2f2152;
+  --line: rgb(255 255 255 / 0.08);
+  --line-strong: rgb(255 255 255 / 0.16);
+  --scrim: rgb(10 6 18 / 0.72);
+
+  /* text */
+  --ink: #f6f1ff;
+  --ink-muted: #b8a8d9;
+  --ink-faint: #9c8cc0;
+  --ink-inverse: #120b1f;
+  --link: #c4b5fd;
+
+  /* brand */
+  --brand-violet: #7c5cff;
+  --brand-pink: #e9479b;
+  --brand-orange: #ff8a3d;
+  --brand-yellow: #ffd23f;
+  --brand-gradient: linear-gradient(100deg, #7c5cff 0%, #e9479b 45%, #ff8a3d 78%, #ffd23f 100%);
+  --cta-gradient: linear-gradient(100deg, #6a45f5 0%, #9b3bbd 50%, #c8327e 100%);
+  --cta-ink: #ffffff;
+  --focus: #ffd23f;
+
+  /* cause colours (categorical, validated; see header) */
+  --c-failure: #e24d8b;
+  --c-waste: #d28e05;
+  --c-detour: #00a888;
+  --c-bloat: #9887ef;
+  --c-provider: #0aac23;
+  --c-par: #f6f1ff;
+
+  /* verdicts (status palette): fill for marks, text for labels on dark */
+  --s-good: #0aac23;
+  --s-good-ink: #3ddc58;
+  --s-warning: #fbb315;
+  --s-warning-ink: #fbb315;
+  --s-serious: #f18a59;
+  --s-serious-ink: #f18a59;
+  --s-critical: #dc3c3d;
+  --s-critical-ink: #ff6b6c;
+  --s-neutral: #8b7aae;
+  --s-neutral-ink: #b8a8d9;
+
+  /* code */
+  --code-bg: #0e0818;
+  --code-ink: #e9e2fb;
+  --code-comment: #8f80b3;
+  --code-keyword: #ff7ab8;
+  --code-string: #ffd27a;
+  --code-number: #8fe3c8;
+  --code-function: #b9a6ff;
+  --code-attr: #7fd0ff;
+
+  /* depth */
+  --shadow-1: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 8px 24px -12px rgb(0 0 0 / 0.6);
+  --shadow-2: 0 1px 0 rgb(255 255 255 / 0.06) inset, 0 24px 60px -24px rgb(0 0 0 / 0.75);
+  --glow-violet: 0 0 0 1px rgb(124 92 255 / 0.35), 0 12px 40px -12px rgb(124 92 255 / 0.55);
+  --aurora-opacity: 1;
+  --grain-opacity: 0.06;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+
+  --bg: #fbf8ff;
+  --bg-2: #f4eefc;
+  --surface: #ffffff;
+  --surface-2: #f7f2ff;
+  --surface-3: #eee5fb;
+  --line: rgb(27 18 48 / 0.1);
+  --line-strong: rgb(27 18 48 / 0.2);
+  --scrim: rgb(27 18 48 / 0.4);
+
+  --ink: #1b1230;
+  --ink-muted: #5b4b7a;
+  --ink-faint: #6b5b8a;
+  --ink-inverse: #ffffff;
+  --link: #5b3df0;
+
+  --cta-ink: #ffffff;
+  --focus: #6a45f5;
+
+  --c-failure: #ee7fac;
+  --c-waste: #f2a600;
+  --c-detour: #00b894;
+  --c-bloat: #6a4ce2;
+  --c-provider: #008a17;
+  --c-par: #1b1230;
+
+  --s-good: #0aac23;
+  --s-good-ink: #006c10;
+  --s-warning: #fbb315;
+  --s-warning-ink: #8a5a00;
+  --s-serious: #f18a59;
+  --s-serious-ink: #b5481a;
+  --s-critical: #dc3c3d;
+  --s-critical-ink: #c42b2c;
+  --s-neutral: #8b7aae;
+  --s-neutral-ink: #5b4b7a;
+
+  --code-bg: #1b1230;
+  --code-ink: #f1ebff;
+
+  --shadow-1: 0 1px 0 rgb(255 255 255 / 0.8) inset, 0 8px 24px -14px rgb(43 22 92 / 0.28);
+  --shadow-2: 0 1px 0 rgb(255 255 255 / 0.8) inset, 0 24px 60px -28px rgb(43 22 92 / 0.35);
+  --glow-violet: 0 0 0 1px rgb(106 69 245 / 0.3), 0 12px 40px -14px rgb(106 69 245 / 0.45);
+  --aurora-opacity: 0.55;
+  --grain-opacity: 0.035;
+}
+
+:root {
+  /* type */
+  --font-display: "Bricolage Grotesque Variable", "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  --font-body: "Instrument Sans Variable", "Instrument Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-md: 1rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.375rem;
+  --text-2xl: clamp(1.6rem, 1.2rem + 1.4vw, 2.2rem);
+  --text-3xl: clamp(2.1rem, 1.4rem + 2.6vw, 3.4rem);
+  --text-hero: clamp(2.6rem, 1.3rem + 5.2vw, 5.6rem);
+
+  /* space (4px grid) */
+  --s-1: 0.25rem;
+  --s-2: 0.5rem;
+  --s-3: 0.75rem;
+  --s-4: 1rem;
+  --s-5: 1.5rem;
+  --s-6: 2rem;
+  --s-7: 3rem;
+  --s-8: 4rem;
+  --s-9: 6rem;
+  --s-10: 8rem;
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 20px;
+  --radius-xl: 28px;
+  --radius-pill: 999px;
+
+  --container: 1200px;
+  --gutter: clamp(1rem, 0.5rem + 2.5vw, 2.5rem);
+
+  /* motion */
+  --dur-micro: 120ms;
+  --dur-small: 220ms;
+  --dur-section: 420ms;
+  --dur-hero: 900ms;
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+}
