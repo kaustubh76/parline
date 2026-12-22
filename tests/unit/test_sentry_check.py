@@ -149,3 +149,32 @@ def test_cost_missing_on_billed_spans_is_named():
     [row] = cost([{"release": REL, "count()": 2, ALL: None}],
                  [{"release": REL, "count()": 2, ALL: None, PAID: 0.0005}])
     assert row.verdict == "Sentry shows no cost on the billed spans"
+
+
+# ------------------------------------------------------------------ the CLI wrapper
+def _fake_sentry(tmp_path, body):
+    exe = tmp_path / "sentry"
+    exe.write_text("#!/bin/sh\n" + body + "\n")
+    exe.chmod(0o755)
+    return str(exe)
+
+
+@pytest.mark.parametrize("body, timeout, says", [
+    ("echo 'warning: update available'", 60, "not JSON"),   # exit 0, but no JSON
+    ("printf ''", 60, "not JSON"),                           # exit 0, empty output
+    ("exec sleep 30", 1, "timed out"),                       # hung
+])
+def test_every_cli_failure_is_a_cli_error(tmp_path, body, timeout, says):
+    """Review finding: only a non-zero exit became CliError. Non-JSON output and a hung CLI
+    escaped as JSONDecodeError / TimeoutExpired, and every caller catches CliError only
+    (pre-flight lost its whole report to one traceback)."""
+    cli = sc.SentryCli(_fake_sentry(tmp_path, body), timeout=timeout)
+    with pytest.raises(sc.CliError, match=says):
+        cli.json("issue", "list")
+
+
+def test_a_cli_that_cannot_be_started_is_a_cli_error(tmp_path):
+    cli = sc.SentryCli(_fake_sentry(tmp_path, "true"))
+    (tmp_path / "sentry").chmod(0o644)                       # present but not executable
+    with pytest.raises(sc.CliError, match="could not run"):
+        cli.json("issue", "list")

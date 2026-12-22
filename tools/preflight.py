@@ -182,15 +182,17 @@ def sentry_rows(project: str, alerts: Sequence[Mapping[str, Any]],
     return rows
 
 
-def local_rows(logs: Mapping[str, Mapping[str, int]]) -> list[Row]:
-    """``logs``: run log path → runs per release already in it."""
+def local_rows(logs: Mapping[str, Mapping[str, int]],
+               hints: Mapping[str, str] | None = None) -> list[Row]:
+    """``logs``: run log path → runs per release already in it. ``hints``: run log path → what
+    to do instead (``make pilot`` refuses a folder that holds runs)."""
     rows = []
     for path, counts in logs.items():
         held = {r: n for r, n in counts.items() if n}
         if held:
+            fix = (hints or {}).get(path, "the runner refuses those releases unless --append")
             rows.append(Row("local", path, "WARN", "already holds " + ", ".join(
-                f"{n} runs of {r}" for r, n in held.items()) + ": the runner refuses those "
-                "releases unless --append"))
+                f"{n} runs of {r}" for r, n in held.items()) + f": {fix}"))
         else:
             rows.append(Row("local", path, "PASS", "empty: starts clean"))
     return rows
@@ -268,15 +270,25 @@ def sentry_checks(cli_factory: Callable[[], SentryCli], project: str | None) -> 
     return sentry_rows(project, alerts, problems)
 
 
-def local_checks(root: Path) -> list[Row]:
-    logs = {"out/pilot/runs.jsonl": root / "out" / "pilot" / "runs.jsonl",
-            "out/runs.jsonl": root / "out" / "runs.jsonl"}
+FOLDERS = {"PILOT": "out/pilot", "COLLECT": "out"}         # the Makefile's defaults
+_TARGET = {"PILOT": "pilot", "COLLECT": "collect"}
+
+
+def local_checks(root: Path, folders: Mapping[str, str] = FOLDERS) -> list[Row]:
+    """The run logs ``make pilot`` / ``make collect`` will write (``folders``: Makefile
+    variable → folder). Both targets refuse a folder that already holds runs."""
     releases = [f"repo-scout@v{i}" for i in (1, 2, 3)]
-    return local_rows({name: {r: existing_runs(p, r) for r in releases}
-                       for name, p in logs.items()})
+    logs, hints = {}, {}
+    for var, folder in folders.items():
+        name = f"{folder.rstrip('/')}/runs.jsonl"
+        logs[name] = {r: existing_runs(root / name, r) for r in releases}
+        hints[name] = (f"make {_TARGET.get(var, var.lower())} refuses this folder; pass "
+                       f"{var}=<a fresh folder>")
+    return local_rows(logs, hints)
 
 
-def run(project: str | None, env: Mapping[str, str], now_iso: str) -> list[Row]:
+def run(project: str | None, env: Mapping[str, str], now_iso: str,
+        folders: Mapping[str, str] = FOLDERS) -> list[Row]:
     token = env.get("GITHUB_TOKEN", "")
     headers = {"Accept": "application/vnd.github+json", "User-Agent": "parline-preflight",
                "X-GitHub-Api-Version": "2022-11-28"}
@@ -291,20 +303,23 @@ def run(project: str | None, env: Mapping[str, str], now_iso: str) -> list[Row]:
         model = pool.submit(model_checks, llm, env, now_iso)
         sentry = pool.submit(sentry_checks, SentryCli, project)
         return (key_rows(env) + gh_rows.result() + model.result() + sentry.result()
-                + local_checks(ROOT))
+                + local_checks(ROOT, folders))
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("--project", help="Sentry org/project (default SENTRY_PROJECT, else "
                    "<SENTRY_ORG>/parline)")
+    p.add_argument("--pilot", default=FOLDERS["PILOT"], help="folder `make pilot` will use")
+    p.add_argument("--collect", default=FOLDERS["COLLECT"],
+                   help="folder `make collect` will use")
     args = p.parse_args(argv)
     load_dotenv(ROOT / ".env")
     env = dict(os.environ)
     project = args.project or env.get("SENTRY_PROJECT") or (
         f"{env['SENTRY_ORG']}/parline" if env.get("SENTRY_ORG") else None)
     now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
-    rows = run(project, env, now_iso)
+    rows = run(project, env, now_iso, {"PILOT": args.pilot, "COLLECT": args.collect})
     print(render(rows))
     return exit_code(rows)
 

@@ -54,7 +54,7 @@ offline:          ## wiring check: scripted model + fake GitHub, nothing leaves 
 	for r in v1 v2 v3; do $(PY) -m agents.repo_scout.run --release $$r --offline --rounds 2 || exit 1; done
 
 preflight:        ## read-only: keys, GitHub token and reachability, model credit, Sentry alerts/dashboard
-	$(PY) tools/preflight.py
+	$(PY) tools/preflight.py --pilot $(PILOT) --collect $(COLLECT)
 
 pilot:            ## real services, 12 runs per release; environment "pilot", state in $(PILOT)
 	$(call fresh,$(PILOT),PILOT=out/pilot-2)

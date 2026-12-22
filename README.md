@@ -129,10 +129,12 @@ burst. The API showed `lastTriggered` about 5 minutes later. The twin rules are 
 **Pilot and collection are kept apart.** `make pilot` runs in environment `pilot` with its
 state in `out/pilot/`. The collection (`make collect`) runs in `challenge` with `out/`, so its
 par, its regressions and the dashboard start clean (spec §14). Both targets refuse a folder
-that already holds a `runs.jsonl`: a second run into it would inherit the first one's par and
-regression baseline. Pass a fresh one instead (`make pilot PILOT=out/pilot-2`,
-`make collect COLLECT=…`). `tools/sentry_check.py --log <folder>/runs.jsonl` checks only that
-log's own time window, so earlier runs in the same environment don't count.
+that already holds a `runs.jsonl` before anything starts. The runner itself refuses a release
+already in its log unless `--append`, but appending to an earlier pilot would judge the new
+runs against its par and regression baseline. Pass a fresh folder instead
+(`make pilot PILOT=out/pilot-2`, `make collect COLLECT=…`); `make preflight` checks the same
+folders. `tools/sentry_check.py --log <folder>/runs.jsonl` checks only that log's own time
+window, so earlier runs in the same environment don't count.
 `make evidence OUT=… TAG=…` copies a run's log, state, statement and host scorecard to
 `evidence/<TAG>-<date>/`.
 

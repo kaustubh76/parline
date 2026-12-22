@@ -1,6 +1,7 @@
 """tools/preflight.py: each check's verdict, and that no secret is ever printed."""
 
 import importlib.util
+import json
 import sys
 from pathlib import Path
 
@@ -119,6 +120,21 @@ def test_local_state():
     rows = pf.local_rows({"out/pilot/runs.jsonl": {"repo-scout@v1": 0},
                           "out/runs.jsonl": {"repo-scout@v1": 40, "repo-scout@v2": 0}})
     assert [r.status for r in rows] == ["PASS", "WARN"] and "40 runs of repo-scout@v1" in rows[1].detail
+
+
+def test_local_checks_look_at_the_folders_make_will_use(tmp_path):
+    """`make pilot PILOT=out/pilot-2` refuses a folder with runs, so pre-flight must check the
+    folder that will be used, and say how to pick a fresh one."""
+    used = tmp_path / "out" / "pilot"
+    used.mkdir(parents=True)
+    used.joinpath("runs.jsonl").write_text(json.dumps({"release": "repo-scout@v1"}) + "\n")
+    rows = pf.local_checks(tmp_path, {"PILOT": "out/pilot", "COLLECT": "out"})
+    assert [(r.check, r.status) for r in rows] == [("out/pilot/runs.jsonl", "WARN"),
+                                                   ("out/runs.jsonl", "PASS")]
+    assert "PILOT=" in rows[0].detail and "--append" not in rows[0].detail
+    rows = pf.local_checks(tmp_path, {"PILOT": "out/pilot-2", "COLLECT": "out"})
+    assert [(r.check, r.status) for r in rows] == [("out/pilot-2/runs.jsonl", "PASS"),
+                                                   ("out/runs.jsonl", "PASS")]
 
 
 # ------------------------------------------------------------- network layer (mocked)

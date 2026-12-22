@@ -259,7 +259,8 @@ class CliError(RuntimeError):
 
 
 class SentryCli:
-    def __init__(self, exe: str | None = None) -> None:
+    def __init__(self, exe: str | None = None, timeout: float = 120.0) -> None:
+        self.timeout = timeout
         self.exe = exe or os.environ.get("SENTRY_CLI") or shutil.which("sentry") \
             or str(Path.home() / ".local" / "bin" / "sentry")
         if not Path(self.exe).exists() and not shutil.which(self.exe):
@@ -277,12 +278,23 @@ class SentryCli:
         return self._run("api", path, *extra)
 
     def _run(self, *args: str) -> Any:
-        proc = subprocess.run([self.exe, *args], capture_output=True, text=True,
-                              timeout=120, check=False)
+        """The command's JSON output. Every way it can fail is a CliError: callers catch
+        that one type, so a hung or chatty CLI is a reported failure, not a traceback."""
+        what = f"sentry {' '.join(args[:2])}"
+        try:
+            proc = subprocess.run([self.exe, *args], capture_output=True, text=True,
+                                  timeout=self.timeout, check=False)
+        except subprocess.TimeoutExpired as exc:
+            raise CliError(f"{what} timed out after {self.timeout:g} s") from exc
+        except OSError as exc:
+            raise CliError(f"{what}: could not run {self.exe} ({exc.strerror or exc})") from exc
         if proc.returncode != 0:
-            raise CliError(f"sentry {' '.join(args[:2])} exited {proc.returncode}: "
-                           f"{proc.stderr.strip()[:500]}")
-        return json.loads(proc.stdout)
+            raise CliError(f"{what} exited {proc.returncode}: {proc.stderr.strip()[:500]}")
+        try:
+            return json.loads(proc.stdout)
+        except ValueError as exc:
+            raise CliError(f"{what} printed output that is not JSON: "
+                           f"{proc.stdout.strip()[:200]!r}") from exc
 
 
 def _range(window: tuple[float, float]) -> str:
