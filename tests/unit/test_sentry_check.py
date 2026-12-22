@@ -104,3 +104,48 @@ def test_issue_kinds_follow_the_titles_parline_writes(title, kind):
 
 def test_utc_range_carries_a_timezone():
     assert sc._range((0.0, 60.0)) == "1970-01-01T00:00:00Z..1970-01-01T00:01:00Z"
+
+
+def test_a_regression_issue_must_open_on_the_agent_span_that_fired_it():
+    exp = sc.expected_from(runs(), "wiring")
+    assert exp.regression_spans == {"t2" * 16: "b" * 16}         # the blind run fired it
+    assert sc.link_target(exp, "regression", "t2" * 16) == "b" * 16
+    assert sc.link_target(exp, "blind", "t2" * 16) == "blind-top"
+    assert sc.link_target(exp, "over_par", "t1" * 16) == "ok-top"
+    assert sc.link_target(exp, "regression", "t1" * 16) is None   # that run fired nothing
+    assert set(sc.TRACE_LINKS) == {"blind", "over_par", "regression"}
+    assert sc.TRACE_LINKS["regression"][1] == frozenset({"gen_ai.invoke_agent"})
+
+
+ALL = "sum(gen_ai.cost.total_tokens)"
+PAID = "sum(tags[parline.cost.paid,number])"
+
+
+def cost(all_rows, billed_rows):
+    return sc.cost_observation(all_rows, billed_rows, sc.expected_from(runs(), "wiring"))
+
+
+def test_cost_kept_when_sentrys_field_equals_the_bill():
+    [row] = cost([{"release": REL, "count()": 5, ALL: 0.0011}],
+                 [{"release": REL, "count()": 4, ALL: 0.0009, PAID: 0.0009 + 1e-12}])
+    assert row.verdict == "Sentry kept the billed cost"
+    assert (row.model_spans, row.billed_spans) == (5, 4)
+    assert row.local_cost_actual == pytest.approx(0.005)
+
+
+def test_cost_replaced_when_sentry_prices_the_call_itself():
+    [row] = cost([{"release": REL, "count()": 4, ALL: 0.0024}],
+                 [{"release": REL, "count()": 4, ALL: 0.0024, PAID: 0.0008}])
+    assert row.verdict == "Sentry replaced the bill with its own estimate (3.00x)"
+
+
+def test_cost_without_a_bill_is_called_an_estimate():
+    [row] = cost([{"release": REL, "count()": 7, ALL: 0.35}], [])
+    assert row.verdict.startswith("no billed spans")
+    assert (row.billed_spans, row.billed, row.sentry_cost) == (0, None, 0.35)
+
+
+def test_cost_missing_on_billed_spans_is_named():
+    [row] = cost([{"release": REL, "count()": 2, ALL: None}],
+                 [{"release": REL, "count()": 2, ALL: None, PAID: 0.0005}])
+    assert row.verdict == "Sentry shows no cost on the billed spans"

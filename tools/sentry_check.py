@@ -12,9 +12,16 @@ Parline wrote to its run log, for the log's own time window:
   sum(tags[parline.c.*,number]) shortfall components;
 * hidden tool failures: failed outcome while the span status is ok;
 * issues: blind-spend and over-par events, one Spend Regression issue per fired release;
-* trace links: an issue's contexts.trace.span_id is that run's top_span and resolves to a
-  gen_ai.chat span in Sentry;
+* trace links (spec 5.5), on an event of this environment and window: a blind or over-par
+  issue opens on that run's top_span, a gen_ai.chat span; a Spend Regression issue opens
+  on the agent span that ran the check;
 * conversations: every conversation id in the log is listed.
+
+Plus one observation that never fails the run (spec 11 check 3, Appendix C question 2):
+per release, Sentry's own ``gen_ai.cost.total_tokens`` on model spans next to the bill the
+provider returned (``parline.cost.paid`` where ``parline.cost.paid_basis`` is ``billed``).
+Parline writes the bill into Sentry's field (ADR-0004); whether Sentry keeps it or prices
+the call itself for a model it knows is the question this answers.
 
 Sentry ingests asynchronously (a minute or two), so count checks are polled until they
 match or ``--wait`` seconds pass. Results go to ``evidence/sentry-check-<env>-<date>.{json,md}``.
@@ -70,6 +77,7 @@ class Expected:
     regressions: list[str]                       # "agent/task|release"
     conversations: list[str]
     top_spans: dict[str, str]                    # trace_id -> top_span
+    regression_spans: dict[str, str]             # trace_id -> agent span that fired a regression
     window: tuple[float, float]                  # unix seconds, padded
 
 
@@ -98,6 +106,8 @@ def expected_from(runs: Iterable[RunRecord], env: str) -> Expected:
         regressions=regressions,
         conversations=sorted({r.conversation_id for r in mine if r.conversation_id}),
         top_spans={r.trace_id: r.top_span for r in mine if r.top_span},
+        regression_spans={r.trace_id: r.span_id for r in mine
+                          if r.extra.get("regression_baseline")},
         window=(min(starts) - 300, max(r.ts for r in mine) + 900),
     )
 
@@ -202,6 +212,47 @@ def reconcile(exp: Expected, obs: Observed) -> list[Check]:
     return checks
 
 
+# =================================================================== cost observation
+@dataclass(frozen=True)
+class CostRow:
+    release: str
+    model_spans: int
+    billed_spans: int
+    sentry_cost: float | None          # Sentry's gen_ai.cost.total_tokens, all model spans
+    sentry_cost_billed: float | None   # the same field on the billed spans only
+    billed: float | None               # the provider's bill on those spans (parline.cost.paid)
+    local_cost_actual: float | None    # Parline's run log, same release
+    verdict: str
+
+
+def _num(v: Any) -> float | None:
+    return float(v) if isinstance(v, (int, float)) and math.isfinite(v) else None
+
+
+def cost_observation(all_rows: Sequence[dict[str, Any]], billed_rows: Sequence[dict[str, Any]],
+                     exp: Expected) -> list[CostRow]:
+    """Per release: does Sentry's cost field hold the provider's bill? (pure)"""
+    total, paid = f"sum({C.SENTRY_COST_TOTAL})", f"sum({typed(C.M_COST_PAID)})"
+    every = {str(r.get("release")): r for r in all_rows}
+    billed = {str(r.get("release")): r for r in billed_rows}
+    out = []
+    for rel in sorted({*every, *billed}):
+        a, b = every.get(rel, {}), billed.get(rel, {})
+        n_billed = int(b.get("count()") or 0)
+        s_billed, bill = _num(b.get(total)), _num(b.get(paid))
+        if not n_billed or not bill:
+            verdict = "no billed spans: Sentry's cost is its own estimate"
+        elif s_billed is not None and _close(s_billed, bill):
+            verdict = "Sentry kept the billed cost"
+        elif not s_billed:
+            verdict = "Sentry shows no cost on the billed spans"
+        else:
+            verdict = f"Sentry replaced the bill with its own estimate ({s_billed / bill:.2f}x)"
+        out.append(CostRow(rel, int(a.get("count()") or 0), n_billed, _num(a.get(total)),
+                           s_billed, bill, exp.money.get(f"{rel}|{C.A_COST_ACTUAL}"), verdict))
+    return out
+
+
 # ============================================================================= CLI
 class CliError(RuntimeError):
     pass
@@ -264,13 +315,45 @@ def observe(cli: SentryCli, project: str, env: str, window: tuple[float, float])
     return observed_from(got["agent"]["data"], got["hidden"]["data"], got["issues"]["data"], rows)
 
 
-def _trace_link(cli: SentryCli, project: str, exp: Expected, kind: str, issue: dict[str, Any],
-                attempts: int) -> Check:
+#: issue kind -> (where spec 5.5 says its trace link points, the span ops that may be there)
+TRACE_LINKS: dict[str, tuple[str, frozenset[str]]] = {
+    "blind": ("the run's top span", C.OP_CHAT),
+    "over_par": ("the run's top span", C.OP_CHAT),
+    "regression": ("the agent span that ran the check", frozenset({C.OP_AGENT})),
+}
+
+
+def link_target(exp: Expected, kind: str, trace_id: str) -> str | None:
+    """The span id the run log says this kind of issue must open on (pure)."""
+    spans = exp.regression_spans if kind == "regression" else exp.top_spans
+    return spans.get(trace_id)
+
+
+def _event_trace(cli: SentryCli, project: str, env: str, window: tuple[float, float],
+                 issue_id: str) -> dict[str, Any]:
+    """contexts.trace of an event of this issue in this environment and window. (An issue
+    can hold events of several environments, so its latest event is not necessarily ours.)"""
     org = project.split("/")[0]
-    trace = cli.json("issue", "view", f"{org}/{issue['issue']}", "--fields",
-                     "event.contexts.trace")["event"]["contexts"]["trace"]
+    listing = cli.json("issue", "events", f"{org}/{issue_id}", "-q", f"environment:{env}",
+                       "-t", _range(window), "-n", "1", "--fields", "eventID")
+    rows = listing.get("data", listing) if isinstance(listing, dict) else listing
+    if not rows:
+        raise CliError(f"no {env} event of {issue_id} in the window")
+    event = cli.json("event", "view", project, rows[0]["eventID"], "--fields", "contexts.trace")
+    event = event[0] if isinstance(event, list) else event
+    return dict(event["contexts"]["trace"])
+
+
+def _trace_link(cli: SentryCli, project: str, env: str, exp: Expected, kind: str,
+                issue: dict[str, Any], attempts: int) -> Check:
+    where, ops = TRACE_LINKS[kind]
+    name = f"{kind} issue {issue['issue']} opens on {where}"
+    try:
+        trace = _event_trace(cli, project, env, exp.window, issue["issue"])
+    except (CliError, KeyError, IndexError) as exc:
+        return Check(name, False, "an event of this environment", "none readable", str(exc))
     trace_id, span_id = trace.get("trace_id", ""), trace.get("span_id", "")
-    local_top = exp.top_spans.get(trace_id)
+    expected = link_target(exp, kind, trace_id)
     op = None
     for attempt in range(attempts):            # a fresh span may not be queryable yet
         try:
@@ -280,22 +363,32 @@ def _trace_link(cli: SentryCli, project: str, exp: Expected, kind: str, issue: d
             break
         except CliError:
             time.sleep(5 * (attempt + 1))
-    return Check(f"{kind} issue {issue['issue']} opens on the run's top span",
-                 local_top == span_id and op in C.OP_CHAT,
-                 f"top_span {local_top}", f"span {span_id} ({op or 'not found'})",
-                 f"trace {trace_id}")
+    return Check(name, expected == span_id and op in ops, f"span {expected}",
+                 f"span {span_id} ({op or 'not found'})", f"trace {trace_id}")
 
 
-def trace_link_checks(cli: SentryCli, project: str, exp: Expected, obs: Observed,
+def trace_link_checks(cli: SentryCli, project: str, env: str, exp: Expected, obs: Observed,
                       attempts: int = 6) -> list[Check]:
-    """For one issue of each run-level kind: the event's span is that run's top_span and
-    exists in Sentry as a model span. The kinds are independent: checked concurrently."""
-    picks = [(kind, issue) for kind in ("blind", "over_par")
+    """For one issue of each kind: the event's span is the one the log names, and Sentry has
+    it with the right op. The kinds are independent: checked concurrently."""
+    picks = [(kind, issue) for kind in TRACE_LINKS
              for issue in [next((i for i in obs.issues if kind_of(i["title"]) == kind), None)]
              if issue is not None]
     with ThreadPoolExecutor(max_workers=max(1, len(picks))) as pool:
-        return list(pool.map(lambda p: _trace_link(cli, project, exp, p[0], p[1], attempts),
-                             picks))
+        return list(pool.map(
+            lambda p: _trace_link(cli, project, env, exp, p[0], p[1], attempts), picks))
+
+
+def observe_cost(cli: SentryCli, project: str, env: str, exp: Expected) -> list[CostRow]:
+    base = ("explore", project, "--dataset", "spans", "-e", env, "-t", _range(exp.window),
+            "--fresh", "-n", "100", "-F", "release", "-F", "count()",
+            "-F", f"sum({C.SENTRY_COST_TOTAL})")
+    model_spans = "gen_ai.operation.type:ai_client"
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        every = pool.submit(cli.json, *base, "-q", model_spans)
+        billed = pool.submit(cli.json, *base, "-F", f"sum({typed(C.M_COST_PAID)})",
+                             "-q", f"{model_spans} {C.M_PAID_BASIS}:billed")
+        return cost_observation(every.result()["data"], billed.result()["data"], exp)
 
 
 # ============================================================================ main
@@ -322,18 +415,34 @@ def run(args: argparse.Namespace) -> int:
               f"{delay:.0f}s", file=sys.stderr)
         time.sleep(delay)
         delay = min(delay * 1.5, 30.0)
-    checks += trace_link_checks(cli, args.project, exp, obs)
-    write_evidence(args, exp, obs, checks)
+    with ThreadPoolExecutor(max_workers=2) as pool:            # independent of each other
+        links = pool.submit(trace_link_checks, cli, args.project, args.env, exp, obs)
+        cost = pool.submit(observe_cost, cli, args.project, args.env, exp)
+        checks += links.result()
+        try:
+            costs = cost.result()
+        except CliError as exc:                                 # an observation, not a check
+            print(f"  cost observation unavailable: {exc}", file=sys.stderr)
+            costs = []
+    write_evidence(args, exp, obs, checks, costs)
     passed = sum(c.ok for c in checks)
     for c in checks:
         print(f"  {'ok  ' if c.ok else 'FAIL'}  {c.name}: local {c.local}, sentry {c.sentry}"
               + (f"  ({c.note})" if c.note else ""))
+    for row in costs:
+        print(f"  cost  {row.release}: {row.verdict} (Sentry {_usd(row.sentry_cost_billed)} vs "
+              f"bill {_usd(row.billed)} on {row.billed_spans}/{row.model_spans} model spans; "
+              f"Sentry on all {_usd(row.sentry_cost)}, log {_usd(row.local_cost_actual)})")
     print(f"{passed}/{len(checks)} checks pass for {args.project} environment {args.env}")
     return 0 if passed == len(checks) else 1
 
 
+def _usd(v: float | None) -> str:
+    return "-" if v is None else f"${v:.6f}"
+
+
 def write_evidence(args: argparse.Namespace, exp: Expected, obs: Observed,
-                   checks: list[Check]) -> None:
+                   checks: list[Check], costs: Sequence[CostRow] = ()) -> None:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     stem = out / f"sentry-check-{args.env}-{dt.date.today().isoformat()}"
@@ -341,7 +450,8 @@ def write_evidence(args: argparse.Namespace, exp: Expected, obs: Observed,
             "window_utc": _range(exp.window),
             "checked_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")}
     stem.with_suffix(".json").write_text(json.dumps(
-        {**meta, "checks": [asdict(c) for c in checks], "issues": obs.issues}, indent=1,
+        {**meta, "checks": [asdict(c) for c in checks], "issues": obs.issues,
+         "cost_observation": [asdict(r) for r in costs]}, indent=1,
         default=str), encoding="utf-8")
     lines = [f"# Sentry reconciliation: {args.project}, environment `{args.env}`", "",
              f"Run log `{args.log}`, window {meta['window_utc']}, checked {meta['checked_at']}.",
@@ -350,6 +460,15 @@ def write_evidence(args: argparse.Namespace, exp: Expected, obs: Observed,
               f"{' (' + c.note + ')' if c.note else ''} |" for c in checks]
     lines += ["", "Issues in the window:", ""]
     lines += [f"- {i['issue']}: {i['events']} events, {i['title']}" for i in obs.issues]
+    if costs:
+        lines += ["", "Cost in Sentry vs the provider's bill (observation; spec 11 check 3, "
+                  "Appendix C question 2):", "",
+                  "| Release | Model spans | Billed spans | Sentry cost, billed spans | Bill | "
+                  "Sentry cost, all spans | Log cost_actual | Reading |",
+                  "|---|---|---|---|---|---|---|---|"]
+        lines += [f"| {r.release} | {r.model_spans} | {r.billed_spans} | "
+                  f"{_usd(r.sentry_cost_billed)} | {_usd(r.billed)} | {_usd(r.sentry_cost)} | "
+                  f"{_usd(r.local_cost_actual)} | {r.verdict} |" for r in costs]
     stem.with_suffix(".md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"evidence: {stem.with_suffix('.md').relative_to(ROOT) if stem.is_relative_to(ROOT) else stem}")
 
