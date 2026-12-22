@@ -86,6 +86,72 @@ def test_provider_crash_marks_the_run_and_is_kept(cfg, sentry_capture):
     assert any(e.get("exception") for e in transport.events())      # the crash itself is captured
 
 
+# --------------------------------------------- no published release (Appendix C q6)
+def run_plan(release, plan, cfg, sentry_capture):
+    """One run of a hand-written plan through the real hook with Repo Scout's classifiers."""
+    from dataclasses import replace
+
+    from agents.repo_scout.classifiers import CLASSIFIERS
+    from agents.repo_scout.questions import Question
+    transport, init = sentry_capture
+    hook = Parline(replace(cfg, evidence={"repo-scout": set(EVIDENCE_TOOLS)},
+                           classifiers=CLASSIFIERS))
+    init(hook, release=f"repo-scout@{release}")
+    q = Question("rl-hello", "release_lookup", "What is the latest release of Hello-World?",
+                 "octocat/Hello-World")
+    seen = []
+    fake = github_transport()
+
+    def handler(request):
+        seen.append(request.url.path)
+        return fake.handle_request(request)
+
+    import httpx
+    tools = GitHubTools(release, transport=httpx.MockTransport(handler), search_interval_s=0)
+    result = RepoScout(release, Scripted(plan), tools).run_many([q])[0]
+    sentry_sdk.flush()
+    spans = [_attrs(s) | {"_status": s.get("status")} for s in transport.spans()]
+    return result, spans, seen
+
+
+def hello_plan(owner="octocat", repo="Hello-World"):
+    from agents.repo_scout.llm import ChatResult, tool_call
+
+    def call(name, **kw):
+        return ChatResult(None, [tool_call(name, kw, f"c_{name}")], "tool_calls", 900, 40,
+                          "qwen/qwen3.8-27b")
+    return [call("search_repos", query="Hello-World"),
+            call("get_latest_release", owner=owner, repo=repo),
+            ChatResult("octocat/Hello-World has no published releases.", [], "stop", 1300, 20,
+                       "qwen/qwen3.8-27b")]
+
+
+def test_a_repo_without_releases_is_an_answer_not_a_failure(cfg, sentry_capture):
+    result, spans, seen = run_plan("v3", hello_plan(), cfg, sentry_capture)
+    tool = next(s for s in spans if s.get("gen_ai.tool.name") == "get_latest_release")
+    agent = next(s for s in spans if s["sentry.op"] == "gen_ai.invoke_agent")
+    assert result.error is None and "no published releases" in result.answer
+    assert '"no_release": true' in tool["gen_ai.tool.call.result"]
+    assert tool["http.response.status_code"] == 404          # the release call's own status...
+    assert tool["parline.outcome"] == "ok" and tool["_status"] == "ok"   # ...but an answer
+    assert agent["parline.path.verdict"] == "healthy" and agent["parline.verdict"] != "blind"
+    assert seen[-2:] == ["/repos/octocat/Hello-World/releases/latest", "/repos/octocat/Hello-World"]
+
+
+def test_a_missing_repo_is_still_not_found_in_v3(cfg, sentry_capture):
+    _, spans, seen = run_plan("v3", hello_plan(repo="no-such-repo"), cfg, sentry_capture)
+    tool = next(s for s in spans if s.get("gen_ai.tool.name") == "get_latest_release")
+    assert tool["parline.outcome"] == "notfound" and tool["_status"] == "error"
+    assert seen[-1] == "/repos/octocat/no-such-repo"       # it did check, and the repo is absent
+
+
+def test_v1_keeps_the_raw_404_body(cfg, sentry_capture):
+    _, spans, seen = run_plan("v1", hello_plan(), cfg, sentry_capture)
+    tool = next(s for s in spans if s.get("gen_ai.tool.name") == "get_latest_release")
+    assert tool["parline.outcome"] == "notfound" and tool["_status"] == "ok"   # hidden failure
+    assert "/repos/octocat/Hello-World" not in seen                           # no follow-up call
+
+
 # ----------------------------------------------------------------- runner
 @pytest.fixture
 def sandbox(tmp_path, monkeypatch):

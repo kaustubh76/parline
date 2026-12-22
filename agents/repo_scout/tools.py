@@ -9,7 +9,10 @@ Span contract per call:
 Release behaviour from prompts.BEHAVIOUR:
 * v1 returns the raw body whatever the status (the hidden-failure case).
 * v2/v3 raise ToolError("GitHub 404 for repos/x/y: resolve the repo with search_repos")
-  which the agent loop turns into a tool message.
+  which the agent loop turns into a tool message. Exception: a 404 from
+  ``releases/latest`` for a repository that exists (one ``GET /repos/x/y`` decides) means
+  "no published release". That is an answer, returned as ``{"no_release": true, ...}`` and
+  classified ``ok`` by ``classifiers.no_release_is_ok`` (spec Appendix C question 6).
 
 Rate limits: a token bucket in front of /search/* (≤ 1 call per 2.1 s), and
 honour Retry-After / x-ratelimit-reset on 403/429 by sleeping (never by retrying
@@ -35,6 +38,7 @@ import sentry_sdk
 
 from parline import conventions as C
 
+from .classifiers import NO_RELEASE
 from .prompts import BEHAVIOUR
 
 GITHUB = "https://api.github.com"
@@ -192,6 +196,15 @@ class GitHubTools:
             time.sleep(wait)
         raise AssertionError("unreachable")  # pragma: no cover
 
+    def _exists(self, owner: str, repo: str) -> bool:
+        """One ``GET /repos/{o}/{n}``. The span keeps the status of the call the model asked
+        for (the release lookup), not of this follow-up."""
+        status = self._last_status
+        try:
+            return self._get(f"/repos/{owner}/{repo}").status_code == 200
+        finally:
+            self._last_status = status
+
     def _check(self, r: httpx.Response, what: str) -> None:
         """v2/v3: turn an HTTP error into a ToolError with a hint the model can act on."""
         if not self.behaviour["raise_on_http_error"] or r.status_code < 400:
@@ -236,6 +249,10 @@ class GitHubTools:
     def get_latest_release(self, owner: str, repo: str) -> Any:
         o, n = self._name(owner, "owner"), self._name(repo, "repo")
         r = self._get(f"/repos/{o}/{n}/releases/latest")
+        if r.status_code == 404 and self.behaviour["raise_on_http_error"] and self._exists(o, n):
+            # Same 404 as a missing repo, but this one exists: "no release" is the answer.
+            return {"tag_name": None, NO_RELEASE: True,
+                    "message": f"{o}/{n} exists but has no published releases."}
         self._check(r, f"the latest release of {o}/{n}")
         data = self._raw(r)
         if not isinstance(data, dict) or "tag_name" not in data:

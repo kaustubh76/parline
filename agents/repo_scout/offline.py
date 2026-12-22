@@ -18,6 +18,8 @@ Implementation notes:
   succeeds, exactly as it would against the real API.
 * Every 7th search returns GitHub's secondary-rate-limit 403 with
   ``Retry-After: 0``, which exercises the tools' wait-and-repeat path.
+* ``octocat/Hello-World`` exists but has no published release: ``releases/latest`` is
+  the 404 body, ``GET /repos/octocat/Hello-World`` is 200 (as on real GitHub).
 
 Numbers produced from these fixtures are synthetic. Never quote them.
 """
@@ -71,6 +73,19 @@ def _repos() -> dict[str, FakeRepo]:
 
 REPOS = _repos()
 
+#: A repository with no published release, as ``octocat/Hello-World`` is on real GitHub:
+#: ``releases/latest`` returns the same 404 body as a missing repository, but
+#: ``GET /repos/octocat/Hello-World`` is 200. Kept out of ``REPOS`` so the question set's
+#: fixtures (tags, plans) are unchanged.
+NO_RELEASE_REPO = FakeRepo("octocat/Hello-World", tag="", stale="",
+                           description="My first repository on GitHub!")
+
+
+def _known(owner: str, repo: str) -> FakeRepo | None:
+    key = f"{owner}/{repo}".lower()
+    return REPOS.get(key) or (NO_RELEASE_REPO if key == NO_RELEASE_REPO.full_name.lower()
+                              else None)
+
 
 def github_transport() -> httpx.MockTransport:
     searches = itertools.count(1)
@@ -83,7 +98,7 @@ def github_transport() -> httpx.MockTransport:
                 return httpx.Response(403, json=_SECONDARY, headers={"Retry-After": "0"})
             if path == "/search/repositories":
                 words = [w for w in params.get("q", "").lower().split() if w]
-                hits = [r for r in REPOS.values()
+                hits = [r for r in (*REPOS.values(), NO_RELEASE_REPO)
                         if any(w in r.full_name.lower() for w in words)]
                 return httpx.Response(200, json={"total_count": len(hits), "items": [
                     {"full_name": r.full_name, "description": r.description,
@@ -100,9 +115,14 @@ def github_transport() -> httpx.MockTransport:
                      "state": "open", "updated_at": "2026-12-19T08:00:00Z"}]})
         parts = path.strip("/").split("/")
         if len(parts) >= 3 and parts[0] == "repos":
-            found = REPOS.get(f"{parts[1]}/{parts[2]}".lower())
+            found = _known(parts[1], parts[2])
             rest = "/".join(parts[3:])
             if found is None:
+                return httpx.Response(404, json=_NOT_FOUND)
+            if rest == "":
+                return httpx.Response(200, json={"full_name": found.full_name,
+                                                 "description": found.description})
+            if rest == "releases/latest" and found is NO_RELEASE_REPO:
                 return httpx.Response(404, json=_NOT_FOUND)
             if rest == "releases/latest":
                 return httpx.Response(200, json={
@@ -110,8 +130,9 @@ def github_transport() -> httpx.MockTransport:
                     "published_at": "2026-12-18T10:00:00Z",
                     "html_url": f"https://github.com/{found.full_name}/releases/tag/{found.tag}"})
             if rest == "readme":
+                version = f"Current version: {found.stale}\n\n" if found.stale else ""
                 return httpx.Response(200, text=f"# {found.name}\n\n{found.description}.\n\n"
-                                                f"Current version: {found.stale}\n\nInstall ...")
+                                                f"{version}Install ...")
         return httpx.Response(404, json=_NOT_FOUND)
 
     return httpx.MockTransport(handler)

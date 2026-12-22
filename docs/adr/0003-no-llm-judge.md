@@ -18,3 +18,17 @@ bodies, empty results, terminal outcome, evidence tools. No model calls.
   gap for the cases that matter most (e.g. version answers must come from
   `get_latest_release`).
 − Custom classifiers per tool are the escape hatch for domain rules.
+
+## The escape hatch in use (2026-12-22)
+GitHub's `GET /repos/{o}/{n}/releases/latest` returns the same 404 body
+(`{"message": "Not Found", "status": "404"}`) for a repository that does not exist and
+for one that exists but has never published a release. That was checked against
+`octocat/Hello-World` (spec Appendix C question 6). The generic rules can only call both
+`notfound`, so a correct "it has no releases" answer would count as blind spend.
+
+The demo's tool (v2, v3) makes one `GET /repos/{o}/{n}` after such a 404 and, if the repo
+exists, returns `{"no_release": true, ...}`. `agents/repo_scout/classifiers.py` classifies
+exactly that result as `ok` (rule 1, before the HTTP-status rule) and leaves everything else
+to the generic rules. The span keeps the release call's own status (404), so the decision
+stays explainable from the span. v1 still returns GitHub's raw body and stays `notfound`.
+Still deterministic, with no model involved.

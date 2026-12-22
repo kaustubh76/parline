@@ -59,6 +59,7 @@ from parline.detect.issues import money
 
 from . import offline
 from .agent import AGENT_NAME, ChatModel, RepoScout
+from .classifiers import CLASSIFIERS
 from .grade import Grader
 from .llm import OpenAICompatible, Scripted
 from .prompts import EVIDENCE_TOOLS, PROMPTS
@@ -228,6 +229,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.hook == "parline":
         hook = Parline(ParlineConfig(
             evidence={AGENT_NAME: set(EVIDENCE_TOOLS)},
+            classifiers=CLASSIFIERS,
             local_log=str(log),
             feed=FeedConfig(live=args.live_prices, cache_path=str(out / "prices.json")),
             par=ParConfig(path=str(out / "par.json")),
