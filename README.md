@@ -226,6 +226,29 @@ changes. More runs per release is the remedy. Thresholds are not tuned on the de
   cross-size matches (property-tested over every sized catalog id) and bare family names.
 - Facts about SDK 3.1 the design relies on are measured, not assumed (ADR-0001).
 
+## Site
+
+Live at **https://parline-xi.vercel.app**: a landing page with a ledger playground, and a
+six-step onboarding at [/start/](https://parline-xi.vercel.app/start/) that writes your
+`sentry_sdk.init` and links into your own Sentry. It explains and demonstrates; it is not a
+dashboard, and nothing typed into it leaves the browser.
+
+Every number and rule on it comes from the Python code. `tools/site_data.py` calls it and writes
+`site/src/data/*.json`; pytest fails when those files drift from the code, and Vitest holds the
+TypeScript ports (ledger, money formatting, `write_cost`) to the Python output. The hero trace
+and the release statement come from scripted runs and say so ("scripted demo · synthetic numbers").
+
+```
+make site-data                                              # after make offline
+make site-data RUNS=evidence/collection-<date>/runs.jsonl   # statement from real runs
+make site                                                   # npm ci, typecheck, lint, tests, build
+cd site && npm run dev                                      # http://localhost:5173
+```
+
+Production is a static deploy of `site/dist`, built with `VITE_SITE_URL=https://parline-xi.vercel.app`
+so social previews carry absolute URLs; `site/public/vercel.json` sets the cache and security
+headers. Setting `VITE_REPO_URL` adds a Source link and a `pip install git+…` line.
+
 ## Layout
 
 ```
@@ -237,7 +260,8 @@ src/parline/      conventions · config · types · store · hook
   report/         statement · hosts · cli
 agents/repo_scout/  the demo agent (v1 → v3), offline fixtures, grader
 sim/              detector false-alarm / power simulation
-tools/            sentry_spike.py · make_fixture_runs.py
+tools/            sentry_spike.py · make_fixture_runs.py · site_data.py (the site's data)
+site/             landing page and onboarding (Vite, React, TypeScript); see Site
 tests/            unit · property · integration (real sentry-sdk, in-memory transport)
 prototype/        the earlier prototype (prior work, not packaged)
 ```

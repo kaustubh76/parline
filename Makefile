@@ -11,7 +11,7 @@ FROM ?= repo-scout@v1
 TO ?= repo-scout@v3
 DATE := $(shell date +%Y-%m-%d)
 
-.PHONY: setup test unit property integration progress lint typecheck sim offline preflight pilot collect statement hosts evidence clean
+.PHONY: setup test unit property integration progress lint typecheck sim offline preflight pilot collect statement hosts evidence site-data site clean
 
 setup:            ## editable install with dev tools
 	$(PY) -m pip install -e ".[dev]"
@@ -69,6 +69,12 @@ evidence:         ## copy a run's state and reports to evidence/<TAG>-<date>/ (s
 	  > $(EVIDENCE)/$(TAG)-$(DATE)/statement.txt
 	$(PY) -m parline.report.cli hosts --jsonl $(OUT)/runs.jsonl > $(EVIDENCE)/$(TAG)-$(DATE)/hosts.txt
 	@echo "evidence written: $(EVIDENCE)/$(TAG)-$(DATE)/"; ls $(EVIDENCE)/$(TAG)-$(DATE)
+
+site-data:        ## regenerate site/src/data from the Python code; RUNS=evidence/<dir>/runs.jsonl for real numbers
+	PYTHONPATH=src:. $(PY) tools/site_data.py $(if $(RUNS),--runs $(RUNS))
+
+site:             ## landing page + onboarding: npm ci, then typecheck, lint, tests, build into site/dist
+	cd site && npm ci && npm run check
 
 clean:
 	rm -rf out .pytest_cache .mypy_cache .ruff_cache

@@ -43,7 +43,8 @@ export default defineConfig(({ mode }) => {
     plugins: [react(), socialMeta(env.VITE_SITE_URL)],
     build: {
       target: "es2022",
-      sourcemap: true,
+      // No source maps: a deploy publishes the built site, never its source.
+      sourcemap: false,
       rolldownOptions: {
         input: {
           main: resolve(root, "index.html"),
