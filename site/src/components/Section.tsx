@@ -24,7 +24,7 @@ interface Props {
 export function Section({ id, eyebrow, title, lede, children, className, aside, tone = "ink", edge = "none", hint }: Props) {
   return (
     <Band tone={tone} edge={edge} id={id} className={["section", className].filter(Boolean).join(" ")} aria-labelledby={`${id}-title`}>
-      <div className="container">
+      <div className="container cv">
         <m.header className="section__head" variants={stagger(0.08)} {...reveal}>
           <div className="section__titles">
             <m.span className="eyebrow" variants={fadeUp}>{eyebrow}</m.span>

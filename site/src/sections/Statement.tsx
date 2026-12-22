@@ -129,7 +129,7 @@ export function Statement() {
     >
       <div className="ci">
         <div className="ci__controls">
-          <Segmented label="Releases compared" value={key} onChange={choose} options={pairs.map(({ value, label }) => ({ value, label }))} />
+          <Segmented scroll label="Releases compared" value={key} onChange={choose} options={pairs.map(({ value, label }) => ({ value, label }))} />
           <Toggle checked={gateOn} onChange={(on) => { setGateOn(on); reset(); }} label="Gate with --fail-above 0.15" />
           <div className="ci__actions">
             {running ? (

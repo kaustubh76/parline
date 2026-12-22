@@ -35,12 +35,32 @@ function socialMeta(siteUrl: string | undefined): Plugin {
   };
 }
 
+/** The two fonts the first paint needs (display headline, body text), preloaded by the HTML
+ * so they arrive with the JS instead of after it: the page renders on the client, so the
+ * browser would otherwise find them only once the hero exists, and swap them in with a
+ * layout shift. Build only: the dev server serves fonts from node_modules. */
+const PRELOAD_FONTS = ["bricolage-grotesque-latin-wdth-normal.woff2", "instrument-sans-latin-wght-normal.woff2"];
+
+function fontPreload(): Plugin {
+  return {
+    name: "parline-font-preload",
+    apply: "build",
+    transformIndexHtml() {
+      return PRELOAD_FONTS.map((f) => ({
+        tag: "link",
+        attrs: { rel: "preload", href: `/fonts/${f}`, as: "font", type: "font/woff2", crossorigin: "" },
+        injectTo: "head" as const,
+      }));
+    },
+  };
+}
+
 // Two real pages, so any static host serves /start/ without rewrites. Other HTML files
 // (kitchen/) are served by the dev server only: they are not build inputs.
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, root, "VITE_");
   return {
-    plugins: [react(), socialMeta(env.VITE_SITE_URL)],
+    plugins: [react(), socialMeta(env.VITE_SITE_URL), fontPreload()],
     build: {
       target: "es2022",
       // No source maps: a deploy publishes the built site, never its source.
@@ -49,6 +69,12 @@ export default defineConfig(({ mode }) => {
         input: {
           main: resolve(root, "index.html"),
           start: resolve(root, "start/index.html"),
+        },
+        output: {
+          // Fonts keep stable names (outside /assets, so not under the immutable cache rule),
+          // which lets the HTML preload them; everything else stays content-hashed.
+          assetFileNames: (info) =>
+            (info.names[0] ?? "").endsWith(".woff2") ? "fonts/[name][extname]" : "assets/[name]-[hash][extname]",
         },
       },
     },

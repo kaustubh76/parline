@@ -153,6 +153,8 @@
   --cta-bg: var(--band-yellow);
   --cta-ink: #150c29;
   --focus: #5b3df5;
+  /* on cream the gradient stops before yellow: every stop >= 3:1 for display text */
+  --brand-gradient: linear-gradient(100deg, #6b4eff 0%, #d6246f 55%, #d9520a 100%);
 
   --c-failure: #ee7fac;
   --c-waste: #f2a600;

@@ -279,6 +279,15 @@ svg {
   color: var(--code-comment);
 }
 
+/* Below-the-fold section bodies skip style, layout and paint until they near the viewport
+   (still in the accessibility tree and find-in-page). `auto` remembers each one's real size
+   once rendered, so scrolling back never jumps. Applied to the inner container, not the band,
+   so the band's edge (which overhangs the band above) is never clipped. */
+.cv {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 1100px;
+}
+
 /* The page-wide pause (nav button, WCAG 2.2.2): every CSS animation holds its frame. */
 [data-motion="paused"] *,
 [data-motion="paused"] *::before,

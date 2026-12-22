@@ -8,7 +8,7 @@
 .deck {
   position: relative;
   display: grid;
-  width: min(560px, 100%);
+  width: min(560px, 100% - 18px); /* the turned cards peek out: keep them on screen */
   margin: 0;
   padding: 0 0 52px; /* room for the cards that peek out below */
   list-style: none;
