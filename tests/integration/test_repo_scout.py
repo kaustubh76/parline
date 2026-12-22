@@ -110,6 +110,26 @@ def test_runner_offline_writes_only_under_out_offline(sandbox):
     assert (sandbox / "out" / "offline" / "envelopes.jsonl").stat().st_size > 0
 
 
+def test_runner_sends_no_trace_headers_to_third_party_apis(sandbox, monkeypatch):
+    """GitHub and the model provider get no sentry-trace/baggage headers (the baggage would
+    carry our release, environment and DSN public key to an API that has no use for them).
+    The http.client spans themselves stay: they show network time in the waterfall."""
+    import httpx
+
+    real = run_mod.offline.github_transport()
+    headers: list[httpx.Headers] = []
+
+    def handler(request):
+        headers.append(request.headers)
+        return real.handle_request(request)
+
+    monkeypatch.setattr(run_mod.offline, "github_transport", lambda: httpx.MockTransport(handler))
+    assert run_mod.main(["--release", "v3", "--offline", "--runs", "2"]) == 0
+    assert headers, "the fake GitHub saw no requests"
+    leaked = [h for h in headers if "sentry-trace" in h or "baggage" in h]
+    assert not leaked, f"{len(leaked)}/{len(headers)} requests carried trace headers"
+
+
 def test_runner_refuses_to_mix_a_release_twice(sandbox, capsys):
     assert run_mod.main(["--release", "v3", "--offline", "--runs", "1"]) == 0
     assert run_mod.main(["--release", "v3", "--offline", "--runs", "1"]) == 1

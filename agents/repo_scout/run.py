@@ -198,6 +198,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         environment=target.environment,
         traces_sample_rate=1.0,
         before_send_span=hook,
+        # GitHub and the model provider are third parties: no sentry-trace/baggage headers
+        # (baggage would hand them our release, environment and DSN key). The httpx
+        # integration still records each request as an http.client span.
+        trace_propagation_targets=[],
     )
 
     runs = args.runs or (args.rounds or 1) * len(QUESTIONS)
