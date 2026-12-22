@@ -6,7 +6,7 @@
   gap: 2px;
   padding: 3px;
   border: 1px solid var(--line-strong);
-  border-radius: var(--radius-pill);
+  border-radius: 22px; /* a pill on one row, a soft card when options wrap */
   background: var(--surface-2);
 }
 

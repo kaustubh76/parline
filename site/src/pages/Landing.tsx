@@ -1,8 +1,25 @@
+import { Hero } from "../sections/Hero";
+import { HowItWorks } from "../sections/HowItWorks";
+import { MarketMarks } from "../sections/MarketMarks";
+import { Nav, type NavLink } from "../sections/Nav";
+import { Problem } from "../sections/Problem";
+
+const LINKS: NavLink[] = [
+  { id: "how", label: "How it works" },
+  { id: "market", label: "Market marks" },
+];
+
 export function Landing() {
   return (
-    <main>
-      <h1>Parline</h1>
-      <p>Sentry tells you what an agent run cost. Parline tells you what it should have cost.</p>
-    </main>
+    <>
+      <a className="skip-link" href="#main">Skip to content</a>
+      <Nav links={LINKS} />
+      <main id="main">
+        <Hero />
+        <Problem />
+        <HowItWorks />
+        <MarketMarks />
+      </main>
+    </>
   );
 }

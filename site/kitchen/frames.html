@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Parline: responsive frames (dev only)</title>
+    <meta name="robots" content="noindex" />
+    <style>
+      body { margin: 0; padding: 16px; background: #0b0713; color: #ddd; font: 13px system-ui; }
+      .row { display: flex; gap: 16px; align-items: flex-start; }
+      figure { margin: 0; }
+      figcaption { margin-bottom: 6px; }
+      iframe { border: 1px solid #333; border-radius: 12px; background: #fff; }
+    </style>
+  </head>
+  <body>
+    <div class="row" id="row"></div>
+    <script>
+      // ?page=/start/ to review another page; widths are common phone and tablet viewports.
+      const page = new URLSearchParams(location.search).get("page") || "/";
+      const widths = (new URLSearchParams(location.search).get("w") || "390,768").split(",").map(Number);
+      for (const w of widths) {
+        const fig = document.createElement("figure");
+        fig.innerHTML = `<figcaption>${w}px · ${page}</figcaption>`;
+        const f = document.createElement("iframe");
+        f.src = page; f.width = w; f.height = 800; f.title = `${page} at ${w}px`;
+        fig.appendChild(f);
+        document.getElementById("row").appendChild(fig);
+      }
+    </script>
+  </body>
+</html>

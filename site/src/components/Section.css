@@ -1,6 +1,6 @@
 .section {
   position: relative;
-  padding-block: clamp(4rem, 3rem + 5vw, 8rem);
+  padding-block: clamp(3.5rem, 2.5rem + 4vw, 6.5rem);
 }
 
 .section__head {

@@ -1,0 +1,210 @@
+.mm-src {
+  font-size: var(--text-xs);
+  color: var(--ink-faint);
+}
+.mm {
+  display: grid;
+  gap: var(--s-5);
+}
+.mm__controls {
+  display: grid;
+  gap: var(--s-4);
+}
+.mm__sliders {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: var(--s-3) var(--s-6);
+}
+
+.mm-slider {
+  display: grid;
+  grid-template-columns: 110px 1fr 120px;
+  align-items: center;
+  gap: var(--s-3);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+.mm-slider output {
+  text-align: right;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+.mm-slider input[type="range"] {
+  --fill: 50%;
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  height: 6px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--brand-violet), var(--brand-pink)) 0 / var(--fill) 100% no-repeat, var(--surface-3);
+  cursor: pointer;
+}
+.mm-slider input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fff;
+  border: 3px solid var(--brand-pink);
+  box-shadow: 0 2px 10px rgb(233 71 155 / 0.5);
+  transition: transform var(--dur-small) var(--ease-out-expo);
+}
+.mm-slider input[type="range"]:active::-webkit-slider-thumb {
+  transform: scale(1.2);
+}
+.mm-slider input[type="range"]::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  border: 3px solid var(--brand-pink);
+}
+
+.mm__stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--s-3);
+}
+.mm-stat {
+  display: grid;
+  gap: 2px;
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+.mm-stat__k {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink-faint);
+}
+.mm-stat__v {
+  font-family: var(--font-display);
+  font-size: var(--text-2xl);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+.mm-stat__v--hot {
+  color: var(--s-serious-ink);
+}
+.mm-stat__s {
+  font-size: var(--text-xs);
+  color: var(--ink-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mm__plot {
+  position: relative;
+}
+.mm__plot svg {
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+.mm-tick line {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+.mm-tick text {
+  fill: var(--ink-faint);
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+.mm-ref line {
+  stroke-width: 2;
+}
+.mm-ref text {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
+}
+.mm-ref--mid line {
+  stroke: var(--ink);
+  stroke-dasharray: 5 5;
+}
+.mm-ref--mid text {
+  fill: var(--ink);
+}
+.mm-ref--best line {
+  stroke: var(--c-provider);
+}
+.mm-ref--best text {
+  fill: var(--s-good-ink);
+}
+.mm-dot {
+  fill: var(--link);
+  stroke: var(--surface);
+  stroke-width: 2;
+  cursor: pointer;
+  transition: r var(--dur-small);
+}
+.mm-dot.is-best {
+  fill: var(--c-provider);
+}
+.mm-dot.is-hover {
+  fill: var(--ink);
+}
+
+.mm-tip {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  gap: 2px;
+  min-width: 180px;
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-2);
+  font-size: var(--text-xs);
+  transform: translate(-50%, calc(-100% - 14px));
+  pointer-events: none;
+}
+
+.mm__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  font-size: var(--text-sm);
+}
+
+.mm__table {
+  overflow: hidden;
+}
+.mm__table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+.mm__table th,
+.mm__table td {
+  padding: var(--s-2) var(--s-3);
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+}
+.mm__table th {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-faint);
+}
+
+@media (max-width: 760px) {
+  .mm__stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .mm-slider {
+    grid-template-columns: 1fr auto;
+  }
+  .mm-slider input {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}
