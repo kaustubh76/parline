@@ -58,7 +58,7 @@ With real services (`cp .env.example .env` and fill in `SENTRY_DSN`, `LLM_API_KE
 ```bash
 python tools/sentry_spike.py   # once: verify Sentry stores/queries parline.* (spec §11)
 make preflight                 # read-only check of keys, GitHub, model credit, Sentry: fix every FAIL
-make pilot                     # 12 runs per release; environment "pilot", state in out/pilot
+make pilot                     # 12 runs per release; environment "pilot", state in out/pilot (PILOT=…)
 make collect                   # 40 runs per release; environment "challenge": the write-up's data
 make statement hosts           # add OUT=out/pilot for the pilot's numbers
 make evidence TAG=collection   # run log, state and reports → evidence/collection-<date>/
@@ -128,8 +128,13 @@ burst. The API showed `lastTriggered` about 5 minutes later. The twin rules are 
 
 **Pilot and collection are kept apart.** `make pilot` runs in environment `pilot` with its
 state in `out/pilot/`. The collection (`make collect`) runs in `challenge` with `out/`, so its
-par, its regressions and the dashboard start clean (spec §14). `make evidence OUT=… TAG=…`
-copies a run's log, state, statement and host scorecard to `evidence/<TAG>-<date>/`.
+par, its regressions and the dashboard start clean (spec §14). Both targets refuse a folder
+that already holds a `runs.jsonl`: a second run into it would inherit the first one's par and
+regression baseline. Pass a fresh one instead (`make pilot PILOT=out/pilot-2`,
+`make collect COLLECT=…`). `tools/sentry_check.py --log <folder>/runs.jsonl` checks only that
+log's own time window, so earlier runs in the same environment don't count.
+`make evidence OUT=… TAG=…` copies a run's log, state, statement and host scorecard to
+`evidence/<TAG>-<date>/`.
 
 The agent sends no `sentry-trace` or `baggage` headers to GitHub or the model provider
 (`trace_propagation_targets=[]`). Their requests still appear as `http.client` spans.

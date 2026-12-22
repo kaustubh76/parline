@@ -9,7 +9,15 @@ TAG ?= collection
 EVIDENCE ?= evidence
 FROM ?= repo-scout@v1
 TO ?= repo-scout@v3
+# PILOT / COLLECT: where `make pilot` / `make collect` keep the run log and par/regression
+# state. Both refuse a folder that already holds runs (see `fresh` below).
+PILOT ?= out/pilot
+COLLECT ?= out
 DATE := $(shell date +%Y-%m-%d)
+
+# $(call fresh,DIR,HINT): stop unless DIR has no run log yet. A second run into a used
+# folder would inherit the first one's par and regression baseline and mix the two logs.
+fresh = @test ! -e $(1)/runs.jsonl || { echo "$(1)/runs.jsonl already holds runs: par and regression state would carry over. Use a fresh folder, e.g. $(2)"; exit 1; }
 
 .PHONY: setup test unit property integration progress lint typecheck sim offline preflight pilot collect statement hosts evidence site-data site clean
 
@@ -48,11 +56,13 @@ offline:          ## wiring check: scripted model + fake GitHub, nothing leaves 
 preflight:        ## read-only: keys, GitHub token and reachability, model credit, Sentry alerts/dashboard
 	$(PY) tools/preflight.py
 
-pilot:            ## real services, 12 runs per release; environment "pilot", state in out/pilot
-	for r in v1 v2 v3; do SENTRY_ENVIRONMENT=pilot $(PY) -m agents.repo_scout.run --release $$r --rounds 1 --out out/pilot || exit 1; done
+pilot:            ## real services, 12 runs per release; environment "pilot", state in $(PILOT)
+	$(call fresh,$(PILOT),PILOT=out/pilot-2)
+	for r in v1 v2 v3; do SENTRY_ENVIRONMENT=pilot $(PY) -m agents.repo_scout.run --release $$r --rounds 1 --out $(PILOT) || exit 1; done
 
-collect:          ## the full data collection: 40 runs per release (spec section 14), state in out/
-	for r in v1 v2 v3; do $(PY) -m agents.repo_scout.run --release $$r --runs 40 || exit 1; done
+collect:          ## the full data collection: 40 runs per release (spec section 14), state in $(COLLECT)
+	$(call fresh,$(COLLECT),COLLECT=out/collect-2)
+	for r in v1 v2 v3; do $(PY) -m agents.repo_scout.run --release $$r --runs 40 --out $(COLLECT) || exit 1; done
 
 statement:
 	$(PY) -m parline.report.cli statement --jsonl $(OUT)/runs.jsonl --from $(FROM) --to $(TO)
