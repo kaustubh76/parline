@@ -19,7 +19,9 @@
   font-size: var(--text-xs);
 }
 .si-hidden {
-  margin-left: var(--s-2);
+  display: inline-block;
+  white-space: nowrap;
+  margin: 4px 0 0 var(--s-2);
   padding: 1px 8px;
   border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--c-failure) 22%, transparent);

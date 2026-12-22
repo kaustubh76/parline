@@ -70,13 +70,13 @@ export function MarketMarks() {
     <Section
       id="market"
       eyebrow="Market marks"
-      title={<>One model. <span className="gradient-text">{model.endpoints} prices.</span></>}
+      title={<>One model. {model.endpoints} prices.</>}
       lede={<>Open-weight models are sold by many hosts at very different prices. Parline prices every call three ways: at the <strong>market mid</strong> (the median host), at the <strong>best host</strong>, and at what you <strong>actually paid</strong>. The gap between paid and mid is the <em>provider</em> part of the ledger.</>}
       aside={<span className="mm-src mono">OpenRouter public prices · snapshot {MARKET.asof.slice(0, 10)}</span>}
     >
       <Card className="mm" spotlight={false}>
         <div className="mm__controls">
-          <Segmented size="sm" label="Model" value={modelId} onChange={setModelId}
+          <Segmented size="sm" scroll label="Model" value={modelId} onChange={setModelId}
             options={MARKET.models.map((x) => ({ value: x.id, label: shortModel(x.id), hint: x.name }))} />
           <div className="mm__sliders">
             <Slider label="Input tokens" value={tin} min={100} max={20000} step={100} unit="in" onChange={setTin} />

@@ -77,7 +77,7 @@ export function Issues() {
     <Section
       id="issues"
       eyebrow="Issues"
-      title={<>Three issues, each about <span className="gradient-text">money.</span></>}
+      title="Three issues, each about money."
       lede={<>Captured as Sentry issues with <code>logger: parline</code>, an explicit fingerprint and a trace link, so each one opens on the span that matters. Path problems stay attributes: the money issues are the product.</>}
     >
       <m.ul className="iss-grid" variants={stagger(0.1)} {...reveal}>

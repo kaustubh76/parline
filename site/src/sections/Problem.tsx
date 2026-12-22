@@ -15,7 +15,7 @@ const GAPS = [
     body: "A run that loops three times and a clean run look alike on a cost chart. One bar is just taller, and nothing says why.",
   },
   {
-    big: "÷ ok",
+    big: "$ / ✓",
     title: "Nobody watches spend per success",
     body: "A release that makes each run cheaper but fails more often looks like a win on every cost chart. Regression issues watch latency, not this.",
   },

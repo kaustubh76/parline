@@ -206,7 +206,7 @@ export function TraceStream({ trace, source }: { trace: DemoTrace; source: DataS
               className={`ts-row ts-row--${kind}${isTop ? " is-top" : ""}`}
               aria-hidden={!shown}
               initial={false}
-              animate={shown ? { opacity: 1, x: 0 } : { opacity: 0, x: 14 }}
+              animate={shown ? { opacity: 1, x: 0 } : { opacity: 0.14, x: 8 }}
               transition={spring.snappy}
             >
               <span className="ts-name" style={{ paddingLeft: `${r.depth * 18}px` }}>

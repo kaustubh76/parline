@@ -68,7 +68,7 @@
 .pg-step {
   position: relative;
   display: grid;
-  grid-template-columns: auto auto auto minmax(0, 1fr) auto auto;
+  grid-template-columns: auto auto auto minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--s-2);
   min-height: 48px;
@@ -137,9 +137,14 @@
 .pg-step__body .toggle__text {
   padding-top: 0;
 }
+/* badges sit on the row's top border, so tagging a step never changes its height */
 .pg-step__tags {
+  position: absolute;
+  top: -9px;
+  right: 46px;
   display: flex;
   gap: 4px;
+  pointer-events: none;
 }
 .pg-tag {
   padding: 1px 7px;
@@ -409,8 +414,10 @@
   .pg-step {
     grid-template-columns: auto auto minmax(0, 1fr) auto;
   }
-  .pg-step__n,
   .pg-step__tags {
+    right: 40px;
+  }
+  .pg-step__n {
     display: none;
   }
   .pg-figures {

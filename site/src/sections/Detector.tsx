@@ -15,7 +15,7 @@ export function Detector() {
     <Section
       id="detector"
       eyebrow="Spend Regression"
-      title={<>A detector that <span className="gradient-text">rarely cries wolf.</span></>}
+      title="A detector that rarely cries wolf."
       lede="It fires when the 90% interval of the change in spend per success sits entirely above +15%, Sentry's own endpoint-regression threshold: first at 30 runs of a new release, then every 10. Fewer looks, fewer false alarms. Measured, not tuned on the demo data."
     >
       <Card className="det" spotlight={false}>

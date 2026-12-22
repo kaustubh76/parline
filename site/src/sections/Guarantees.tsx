@@ -28,7 +28,7 @@ export function Guarantees() {
     <Section
       id="guarantees"
       eyebrow="Engineering"
-      title={<>Safe to put in <span className="gradient-text">production.</span></>}
+      title="Safe to put in production."
       lede="A hook runs inside your app on every span. These are the promises it keeps, and the things it deliberately doesn't do."
     >
       <m.ul className="gua" variants={stagger(0.06)} {...reveal}>

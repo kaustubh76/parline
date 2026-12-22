@@ -16,13 +16,15 @@ interface Props<T extends string> {
   value: T;
   onChange: (value: T) => void;
   size?: "sm" | "md";
+  /** One row that scrolls sideways instead of wrapping (many options). */
+  scroll?: boolean;
 }
 
 /** A radio group drawn as segments; native radios give arrow-key moves and form semantics. */
-export function Segmented<T extends string>({ label, options, value, onChange, size = "md" }: Props<T>) {
+export function Segmented<T extends string>({ label, options, value, onChange, size = "md", scroll = false }: Props<T>) {
   const name = useId();
   return (
-    <div className={`seg seg--${size}`} role="radiogroup" aria-label={label}>
+    <div className={`seg seg--${size}${scroll ? " seg--scroll" : ""}`} role="radiogroup" aria-label={label}>
       {options.map((o) => {
         const checked = o.value === value;
         return (
