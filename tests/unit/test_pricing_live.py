@@ -1,6 +1,7 @@
 """Live price feed and mark edge cases beyond the skeleton contract. No network: MockTransport."""
 
 import json
+import time
 
 import httpx
 import pytest
@@ -114,3 +115,42 @@ def test_unknown_served_by_keeps_the_name_but_no_host_price():
 def test_served_by_beats_provider():
     m = mark_call(Q, 1000, 0, provider="Other", served_by="PrimeIntellect")
     assert m.host == "PrimeIntellect"
+
+
+OTHER = "openai/gpt-oss-20b"
+
+
+def _cache_with(path, fetched):
+    """A price cache in the file's own schema: every model gets one venue, its own fetch time,
+    and the file-wide ``asof`` is the newest fetch (what ``save_cache`` writes)."""
+    venue = {"provider": "A", "prompt": "1e-7", "completion": "2e-7", "quantization": "fp8",
+             "uptime_30m": 99.0}
+    newest = max(fetched.values())
+    path.write_text(json.dumps({
+        "source": "test", "asof": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(newest)),
+        "catalog": [], "endpoints": {m: [venue] for m in fetched}, "fetched": fetched}))
+
+
+def test_each_cached_model_keeps_its_own_fetch_time(tmp_path):
+    """Review finding: on load every cached model got the file-wide newest ``asof``, so a
+    month-old quote was labelled with today's date in marks and issues."""
+    cache = tmp_path / "prices.json"
+    _cache_with(cache, {MODEL: 1_700_000_000.0, OTHER: time.time()})
+    f = PriceFeed(FeedConfig(live=True, cache_path=str(cache), ttl_s=10**10))
+    f._transport = Recorder(lambda r: pytest.fail("a fresh cache must not be refetched"))
+    assert f.quote(MODEL).asof == "2023-11-14T22:13:20Z"
+    assert f.quote(OTHER).asof != "2023-11-14T22:13:20Z"
+
+
+def test_prices_refresh_does_not_call_a_failed_fetch_live(tmp_path, monkeypatch, capsys):
+    """Review finding: an old cached quote made a failed refresh print 'live' and exit 0."""
+    from parline.report.cli import EXIT_OK, main
+
+    cache = tmp_path / "prices.json"
+    _cache_with(cache, {MODEL: 1_700_000_000.0})
+    monkeypatch.setattr(PriceFeed, "_http_transport",
+                        lambda self: httpx.MockTransport(lambda r: httpx.Response(503)))
+    code = main(["prices", "--refresh", MODEL, "--cache", str(cache)])
+    out = capsys.readouterr().out
+    assert code != EXIT_OK
+    assert "live" not in out and "2023-11-14T22:13:20Z" in out, out

@@ -98,9 +98,20 @@ def test_resolver_fixture_list(resolver):
     assert len(missed) <= 0.1 * len(cases["resolve"]), missed
 
 
-@pytest.mark.parametrize("raw", ["qwen3:4b", "qwen3.8:4b", "my-finetune", "", None, "gpt", "llama"])
+@pytest.mark.parametrize("raw", ["qwen3:4b", "qwen3.8:4b", "my-finetune", "", None, "gpt", "llama",
+                                 # no size in the name, several sizes in the catalog (review)
+                                 "gpt-oss", "llama3.1", "gemma3", "qwen3.6", "qwen3-instruct",
+                                 "meta-llama/Llama-3.3-Instruct", "deepseek-r1"])
 def test_resolver_refuses(resolver, raw):
     assert resolver.resolve(raw) is None
+
+
+@pytest.mark.parametrize("raw,expected", [("mistral-nemo", "mistralai/mistral-nemo"),
+                                          ("claude-sonnet-4.5", "anthropic/claude-sonnet-4.5"),
+                                          ("gpt-4o-mini", "openai/gpt-4o-mini")])
+def test_size_less_names_still_match_size_less_models(resolver, raw, expected):
+    got = resolver.resolve(raw)
+    assert got is not None and got.model_id == expected
 
 
 def test_alias_and_confidence(feed):

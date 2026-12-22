@@ -81,7 +81,11 @@ def _untraced() -> Iterator[None]:
 
 
 def _utc_now() -> str:
-    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    return _iso(time.time())
+
+
+def _iso(t: float) -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
 
 
 # ------------------------------------------------------------------ parsing
@@ -207,12 +211,12 @@ class PriceFeed:
         if not isinstance(data, dict):
             return
         fetched = data.get("fetched") or {}
-        asof = str(data.get("asof") or "")
         for mid, rows in (data.get("endpoints") or {}).items():
             at = fetched.get(mid)
             venues = tuple(v for v in (self._snapshot_venue(r) for r in rows or []) if v)
-            if venues and isinstance(at, (int, float)):
-                self._live[str(mid)] = _Fetched(float(at), asof, venues)
+            if venues and isinstance(at, (int, float)) and math.isfinite(at):
+                # each model's own fetch time: the file's "asof" is only the newest of them
+                self._live[str(mid)] = _Fetched(float(at), _iso(float(at)), venues)
 
     # ------------------------------------------------------------- lookup
     @property
@@ -222,6 +226,12 @@ class PriceFeed:
             if self.config.live and self._live:
                 return max(f.asof for f in self._live.values())
         return self._snapshot_asof
+
+    def fetched_at(self, model_id: str) -> float | None:
+        """Unix time of the live quote held for ``model_id`` (fetched or from the cache)."""
+        with self._lock:
+            live = self._live.get(model_id)
+        return live.at if live is not None else None
 
     def model_ids(self) -> list[str]:
         # Skip ids containing ':' (``:free``, ``:batch`` variants), spec 6.5 rule 5.

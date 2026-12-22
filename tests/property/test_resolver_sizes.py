@@ -55,3 +55,29 @@ def test_own_size_resolves_to_same_family_and_size(mid, base, size):
     got = RESOLVER.resolve(f"{base}:{size}")
     assert got is not None, f"{base}:{size} should resolve (to {mid} or a sibling)"
     assert size in size_tokens(tokens(got.model_id)), (base, size, got.model_id)
+
+
+@pytest.mark.parametrize("mid,base,size", CASES, ids=[c[0] for c in CASES])
+def test_a_name_without_a_size_is_never_priced_as_a_sized_model(mid, base, size):
+    """Review finding: a size-less name ("gemma3", "gpt-oss") was Jaccard-matched to an
+    arbitrary sized variant (gemma-3-4b, gpt-oss-20b) at 0.667 and priced confidently.
+    Which size the app runs is exactly what the name does not say: refuse."""
+    for raw in (base, f"{base}:latest", f"{base}-instruct", f"Org/{base.upper()}"):
+        got = RESOLVER.resolve(raw)
+        if got is not None:
+            assert not size_tokens(tokens(got.model_id)), (raw, got.model_id)
+
+
+ALL_IDS = PriceFeed(FeedConfig(cache_path=None)).model_ids()
+
+
+@pytest.mark.parametrize("mid", ALL_IDS)
+def test_every_catalog_name_still_resolves_to_itself_after_the_size_less_rule(mid):
+    """The size-less rule must cost no real name: each catalog id's own slug, in Ollama,
+    Hugging Face and "-instruct" spellings, resolves as before (to itself or, when the
+    catalog lists two ids that tokenise alike, to the shorter twin)."""
+    slug = mid.split("/", 1)[-1]
+    for raw in (slug, f"{slug}:latest", f"Org/{slug.upper()}"):
+        got = RESOLVER.resolve(raw)
+        if got is not None and got.model_id != mid:
+            assert tokens(got.model_id) == tokens(mid), (raw, got.model_id, mid)

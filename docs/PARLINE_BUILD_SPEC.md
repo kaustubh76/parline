@@ -409,6 +409,10 @@ Goal: map any model string to a market id, and **refuse** rather than guess.
    `fp8`, `awq`, single letters). Split `qwen3.8` into `qwen`, `3.8`. Size
    tokens (`27b`, `e4b`, `500m`) are special.
    - If the query has a size token, a candidate must have an overlapping size token.
+   - If the query has no size token, a candidate may carry no token the query
+     lacks: picking one variant would be a guess (`gemma3` → gemma-3-4b while 12b
+     and 27b exist; `qwen3.6` → qwen3.6-plus). Added 2026-12-22 after the code
+     review; no variant of a real catalog id changes (1,432 checked).
    - Score = Jaccard similarity of token sets; ties go to the shorter id.
    - Accept if score ≥ 0.6, else unresolved.
 5. Skip catalog variants that contain `:` (`:free`, `:batch`).

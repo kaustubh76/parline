@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import time
 from collections import Counter
 from collections.abc import Sequence
 
@@ -131,6 +132,7 @@ def _par(args: argparse.Namespace) -> int:
 def _prices(args: argparse.Namespace) -> int:
     feed = PriceFeed(FeedConfig(live=True, cache_path=args.cache))
     snapshot_asof = PriceFeed(FeedConfig(cache_path=None)).asof
+    started = time.time()
     feed.refresh(args.refresh, wait=True)
     live = 0
     for model in args.refresh:
@@ -138,12 +140,18 @@ def _prices(args: argparse.Namespace) -> int:
         if q is None:
             print(f"{model:<40} unknown model")
             continue
-        is_live = q.asof != snapshot_asof
+        # live = fetched by this refresh, not merely different from the snapshot: an old
+        # cached quote is not a successful refresh
+        fetched = feed.fetched_at(model)
+        is_live = fetched is not None and fetched >= started
         live += is_live
+        source = (f"live {q.asof}" if is_live
+                  else f"refresh failed; cached {q.asof}" if q.asof != snapshot_asof
+                  else "refresh failed; snapshot fallback")
         p_in = sorted(v.p_in for v in q.venues)[len(q.venues) // 2] * 1e6
         p_out = sorted(v.p_out for v in q.venues)[len(q.venues) // 2] * 1e6
         print(f"{model:<40} {len(q.venues):>3} venues  median ${p_in:.3f}/M in, ${p_out:.3f}/M out"
-              f"  ({'live ' + q.asof if is_live else 'snapshot fallback'})")
+              f"  ({source})")
     return EXIT_OK if live == len(args.refresh) else EXIT_BAD_INPUT
 
 

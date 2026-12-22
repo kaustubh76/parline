@@ -5,7 +5,9 @@ The raw string is whatever the app put in ``gen_ai.response.model``:
 ``accounts/fireworks/models/qwen3p8-27b`` (Fireworks), ``qwen3.8-27b-q4_k_m.gguf``.
 
 The cost of a wrong match is a confidently wrong price, which is worse than no
-price. So: refuse when sizes disagree, refuse below threshold, prefer None.
+price. So: refuse when sizes disagree; when the name states no size, refuse a
+catalog model that says more than the name does (a size, "plus", "coder"); refuse
+below threshold; prefer None.
 Acceptance bar (tests/unit/test_resolve.py): 0 wrong matches on the fixture
 list; ≥90% of the listed resolvable names resolved.
 """
@@ -98,8 +100,10 @@ class Resolver:
         """Order: alias → exact (after normalise) → Hugging Face id → fuzzy.
 
         Confidence: alias 1.0 · exact 1.0 · Hugging Face 0.98 · fuzzy = the Jaccard score.
-        Fuzzy: if the query has a size token, a candidate must share one; score = Jaccard
-        of token sets; ties go to the shorter id; accept if score ≥ threshold (0.6).
+        Fuzzy: if the query has a size token, a candidate must share one; if it has none, a
+        candidate may carry no token the query lacks ("gemma3" is not gemma-3-4b, -12b or
+        -27b, "qwen3.6" is not qwen3.6-plus: refuse); score = Jaccard of token sets; ties
+        go to the shorter id; accept if score ≥ threshold (0.6).
         """
         if not raw or not isinstance(raw, str) or not raw.strip():
             return None
@@ -142,6 +146,9 @@ class Resolver:
                 continue
             if q_size and not (q_size & sizes):
                 continue                      # parameter counts disagree: never a match
+            if not q_size and not toks <= q:
+                continue                      # it says more than the name (a size, "plus"):
+                                              # picking one variant would be a guess
             inter = len(q & toks)
             if not inter:
                 continue
