@@ -1,13 +1,14 @@
 import { ArrowLeft, ArrowRight, Check, RotateCcw } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "../components/Button";
 import { Logo } from "../components/Logo";
 import { ThemeToggle } from "../components/ThemeToggle";
 import { useToast } from "../components/Toast";
 import { spring } from "../lib/motion";
 import {
-  blockers, DEFAULT_STATE, isOnboardState, STEPS, STORAGE_KEY, STORAGE_VERSION, stepIndex, type OnboardState,
+  allowedIndex, blockers, DEFAULT_STATE, firstBlocked, isOnboardState, STEPS, STORAGE_KEY, STORAGE_VERSION, stepIndex,
+  type OnboardState,
 } from "../lib/onboarding";
 import type { SetupInput } from "../lib/snippet";
 import { clearState, loadState, saveState } from "../lib/storage";
@@ -27,7 +28,20 @@ const LEDES: Record<(typeof STEPS)[number]["id"], string> = {
   done: "Everything you chose, as one file.",
 };
 
-const hashIndex = () => Math.max(0, stepIndex(window.location.hash.replace(/^#/, "")));
+/** The step the hash names, or -1 when it names none (e.g. #ob-main from the skip link). */
+const hashStep = () => stepIndex(window.location.hash.replace(/^#/, ""));
+
+/** A step heading takes focus when it mounts after a move (not on first load). The new step
+ * mounts only once the old one has finished leaving, so this focuses the right element. */
+function StepTitle({ focus, children }: { focus: boolean; children: ReactNode }) {
+  const ref = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (!focus) return;
+    ref.current?.focus({ preventScroll: true });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }, [focus]);
+  return <h1 id="ob-step-title" ref={ref} tabIndex={-1} className="ob-step__title">{children}</h1>;
+}
 
 const slide = {
   enter: (dir: number) => ({ opacity: 0, x: dir * 48 }),
@@ -37,54 +51,55 @@ const slide = {
 
 export function Start() {
   const toast = useToast();
-  const [state, setState] = useState<OnboardState>(() => {
-    const saved = loadState(STORAGE_KEY, STORAGE_VERSION, isOnboardState) ?? DEFAULT_STATE;
-    return { ...saved, reached: Math.max(saved.reached, hashIndex()) };
-  });
-  const [index, setIndex] = useState(hashIndex);
+  const [state, setState] = useState<OnboardState>(() => loadState(STORAGE_KEY, STORAGE_VERSION, isOnboardState) ?? DEFAULT_STATE);
+  // A pasted #done with an unfinished setup lands on the first step that needs work.
+  const [index, setIndex] = useState(() => allowedIndex(state, Math.max(0, hashStep())));
   const [dir, setDir] = useState(1);
-  const heading = useRef<HTMLHeadingElement>(null);
-  const shown = useRef(index);
+  const [moved, setMoved] = useState(false);
+  const latest = useRef(state);
 
   const step = STEPS[index] ?? STEPS[0];
   const errors = blockers(state, step.id);
   const blocked = Object.keys(errors).length > 0;
 
   useEffect(() => {
+    latest.current = state;
     saveState(STORAGE_KEY, STORAGE_VERSION, state);
   }, [state]);
 
+  // The URL always names the step shown.
   useEffect(() => {
-    if (!window.location.hash) window.history.replaceState(null, "", `#${STEPS[0].id}`);
+    const id = STEPS[index]?.id ?? STEPS[0].id;
+    if (window.location.hash !== `#${id}`) window.history.replaceState(null, "", `#${id}`);
+  }, [index]);
+
+  useEffect(() => {
     const onHash = () => {
-      const next = hashIndex();
+      const wanted = hashStep();
+      if (wanted === -1) return; // not a step (e.g. an in-page anchor): stay put
+      const next = allowedIndex(latest.current, wanted);
       setIndex((cur) => {
         setDir(next >= cur ? 1 : -1);
         return next;
       });
+      setMoved(true);
       setState((s) => (next > s.reached ? { ...s, reached: next } : s));
     };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
 
-  // Move focus to the new step's heading (not on first load), as a page change would.
-  // Compare with the last index shown, not a first-run flag: StrictMode runs effects twice.
-  useEffect(() => {
-    if (shown.current === index) return;
-    shown.current = index;
-    heading.current?.focus({ preventScroll: true });
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  }, [index]);
-
   const go = useCallback((target: number) => {
     if (target === index || target < 0 || target >= STEPS.length) return;
-    if (target > index && blocked) {
-      toast.show("Fix the highlighted fields first", "error");
+    const stop = firstBlocked(state);
+    if (target > stop) {
+      const at = STEPS[stop];
+      toast.show(at ? `Finish "${at.title}" first` : "Fix the highlighted fields first", "error");
+      if (stop !== index && at) window.location.hash = at.id;
       return;
     }
     window.location.hash = STEPS[target]?.id ?? "";
-  }, [index, blocked, toast]);
+  }, [index, state, toast]);
 
   const update = useCallback((patch: Partial<OnboardState>) => setState((s) => ({ ...s, ...patch })), []);
   const setSetup = useCallback((patch: Partial<SetupInput>) => setState((s) => ({ ...s, setup: { ...s.setup, ...patch } })), []);
@@ -100,7 +115,10 @@ export function Start() {
 
   return (
     <div className="ob-page">
-      <a className="skip-link" href="#ob-main">Skip to the step</a>
+      <a className="skip-link" href="#ob-main" onClick={(e) => {
+        e.preventDefault(); // the hash names the step; moving focus is all a skip link needs
+        document.getElementById("ob-main")?.focus();
+      }}>Skip to the step</a>
       <header className="ob-top">
         <div className="container ob-top__inner">
           <a href="/" className="nav__brand" aria-label="Parline, home"><Logo size={28} /></a>
@@ -120,7 +138,7 @@ export function Start() {
           <ol>
             {STEPS.map((s, i) => {
               const status = i < index ? "done" : i === index ? "current" : "todo";
-              const reachable = i <= state.reached || i <= index;
+              const reachable = i <= index || i <= Math.min(state.reached, firstBlocked(state));
               return (
                 <li key={s.id}>
                   <button type="button" className={`ob-rail__step is-${status}`} onClick={() => go(i)} disabled={!reachable}
@@ -138,7 +156,7 @@ export function Start() {
           <Button variant="ghost" size="sm" icon={<RotateCcw size={14} />} onClick={reset}>Start over</Button>
         </nav>
 
-        <main id="ob-main" className="ob-panel">
+        <main id="ob-main" className="ob-panel" tabIndex={-1}>
           <div className="ob-mprogress" aria-hidden="true">
             <span>Step {index + 1} of {STEPS.length}</span>
             <span className="ob-mprogress__bar"><m.i initial={false} animate={{ scaleX: (index + 1) / STEPS.length }} transition={spring.soft} /></span>
@@ -147,11 +165,7 @@ export function Start() {
             <m.section key={step.id} className="ob-step" custom={dir} variants={slide} initial="enter" animate="center" exit="exit"
               transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }} aria-labelledby="ob-step-title">
               <span className="eyebrow">Step {index + 1} of {STEPS.length}</span>
-              {index === 0 ? (
-                <h1 id="ob-step-title" ref={heading} tabIndex={-1} className="ob-step__title">Get started: {step.title.toLowerCase()}</h1>
-              ) : (
-                <h1 id="ob-step-title" ref={heading} tabIndex={-1} className="ob-step__title">{step.title}</h1>
-              )}
+              <StepTitle focus={moved}>{index === 0 ? `Get started: ${step.title.toLowerCase()}` : step.title}</StepTitle>
               <p className="ob-step__lede">{LEDES[step.id]}</p>
               <View state={state} update={update} setSetup={setSetup} errors={errors} />
             </m.section>

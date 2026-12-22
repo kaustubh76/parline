@@ -27,7 +27,7 @@ function base(t: SentryTarget): string | null {
   if (!host || host === "sentry.io" || host === "https://sentry.io") return `https://${t.org}.sentry.io`;
   let url: URL;
   try {
-    url = new URL(host);
+    url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(host) ? host : `https://${host}`);
   } catch {
     return null;
   }

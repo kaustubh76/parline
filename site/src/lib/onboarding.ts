@@ -93,6 +93,17 @@ export function blockers(state: OnboardState, step: StepId): SetupErrors {
   return {};
 }
 
+/** Index of the first step that blocks, or STEPS.length when none does. Nobody may stand
+ * on a step past it: the rail, the hash and a pasted link all go through `allowedIndex`. */
+export function firstBlocked(state: OnboardState): number {
+  const i = STEPS.findIndex((s) => Object.keys(blockers(state, s.id)).length > 0);
+  return i === -1 ? STEPS.length : i;
+}
+
+export function allowedIndex(state: OnboardState, wanted: number): number {
+  return Math.max(0, Math.min(wanted, firstBlocked(state)));
+}
+
 // ------------------------------------------------------------------ storage guard
 const isStr = (v: unknown): v is string => typeof v === "string";
 const isStrList = (v: unknown): v is string[] => Array.isArray(v) && v.length <= 32 && v.every(isStr);

@@ -168,6 +168,7 @@ export function VerifyStep({ state, update }: StepProps) {
   const explore = exploreAgentRuns(target);
   const issues = parlineIssues(target);
   const orgError = state.sentry.org && !validOrg(state.sentry.org) ? "Lowercase letters, digits, - and _ (your org's slug)." : undefined;
+  const hostError = validOrg(state.sentry.org) && state.sentry.host.trim() && !explore ? "Not a URL Sentry could be at, e.g. https://sentry.example.com" : undefined;
   const done = VERIFY_CHECKS.filter((c) => state.checks[c.id]).length;
   const setSentry = (patch: Partial<OnboardState["sentry"]>) => update({ sentry: { ...state.sentry, ...patch } });
   const releases = `--from ${state.setup.release.split("@")[0] ?? "my-agent"}@<previous> --to ${state.setup.release}`;
@@ -177,7 +178,8 @@ export function VerifyStep({ state, update }: StepProps) {
         <p className="muted">Run your agent a few times, then look where Parline writes: on spans and issues in your own Sentry.</p>
         <TextField label="Sentry organization slug" value={state.sentry.org} onChange={(org) => setSentry({ org: org.trim().toLowerCase() })}
           placeholder="your-org" error={orgError} hint={<>From your Sentry URL: <code>https://&lt;org&gt;.sentry.io</code></>} />
-        <TextField label="Self-hosted Sentry URL (optional)" value={state.sentry.host} onChange={(host) => setSentry({ host })} placeholder="https://sentry.example.com" />
+        <TextField label="Self-hosted Sentry URL (optional)" value={state.sentry.host} onChange={(host) => setSentry({ host })}
+          placeholder="https://sentry.example.com" error={hostError} />
         <Segmented size="sm" label="Time range" value={state.sentry.period} onChange={(period) => setSentry({ period })}
           options={["1h", "24h", "7d", "14d"].map((p) => ({ value: p, label: p }))} />
         <div className="ob-links">
@@ -192,7 +194,7 @@ export function VerifyStep({ state, update }: StepProps) {
             <Button variant="secondary" disabled iconRight={<ArrowUpRight size={16} />}>Open Issues: logger:parline</Button>
           )}
         </div>
-        {!explore && <p className="field__hint">Enter your organization slug to enable the links.</p>}
+        {!explore && !hostError && <p className="field__hint">Enter your organization slug to enable the links.</p>}
       </div>
       <div className="ob-form">
         <span className="ob-q__label">Queries to paste into Explore</span>
