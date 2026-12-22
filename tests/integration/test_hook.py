@@ -203,3 +203,20 @@ def test_issue_capture_inside_hook_does_not_recurse(cfg, sentry_capture):
 
     threading.Thread(target=go, daemon=True).start()
     assert done.wait(10), "deadlock: hook re-entered itself"
+
+
+def test_agent_span_is_still_annotated_when_state_cannot_be_saved(cfg, monkeypatch):
+    """Review finding: with an unwritable state folder the par/regression save raised out of
+    the agent handler, so the span went out with no parline.* attributes and no run record."""
+    import parline.store as store
+
+    def unwritable(path, data):
+        raise OSError(30, "Read-only file system")
+
+    monkeypatch.setattr(store, "save_json", unwritable)
+    hook = Parline(cfg)
+    spans = clean_run()
+    spans[-1]["attributes"]["sentry.release"] = "repo-scout@v1"   # so the watch saves too
+    agent = deliver(hook, spans)[-1]["attributes"]
+    assert agent["parline.verdict"] == "no_par_yet"
+    assert len(hook.runs) == 1

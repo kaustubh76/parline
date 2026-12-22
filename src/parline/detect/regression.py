@@ -26,6 +26,7 @@ priced call carry no spend information and are ignored.
 
 from __future__ import annotations
 
+import logging
 import math
 import random
 import threading
@@ -39,6 +40,7 @@ from ..accounting.par import percentile, seed_for
 from ..config import RegressionConfig
 from ..types import Regression, RunRecord
 
+log = logging.getLogger("parline")
 _STATE_VERSION = 1
 Run = tuple[float, bool, tuple[float, ...]]          # (cost, ok, components in COMPONENTS order)
 
@@ -87,6 +89,7 @@ class RegressionWatch:
         # key -> {"order": [release, ...], "runs": {release: deque[Run]},
         #         "seen": {release: int}, "fired": set[release]}
         self._keys: dict[str, dict[str, Any]] = {}
+        self._save_failed = False
         self._load()
 
     # ------------------------------------------------------------- state
@@ -125,6 +128,20 @@ class RegressionWatch:
                   "seen": e["seen"], "fired": sorted(e["fired"])}
             for key, e in self._keys.items()}})
 
+    def _persist(self) -> None:
+        """Per-run save, best effort (caller holds the lock). A failed write must not lose
+        the run or a regression already marked fired: keep the state in memory, warn once,
+        try again on the next run. ``flush`` (at exit) still raises."""
+        try:
+            self._save()
+        except Exception as exc:
+            if not self._save_failed:
+                self._save_failed = True
+                log.warning("parline: cannot save regression state to %s (%s); keeping it in "
+                            "memory", self.config.path, exc)
+        else:
+            self._save_failed = False
+
     def flush(self) -> None:
         with self._lock:
             self._save()
@@ -153,7 +170,7 @@ class RegressionWatch:
                 n > cfg.confirm_runs and (n - cfg.confirm_runs) % max(1, cfg.check_every) == 0)
             baseline = self._baseline(entry, rec.release) if look else None
             if not look or baseline is None or rec.release in entry["fired"]:
-                self._save()
+                self._persist()
                 return None
             base = list(entry["runs"][baseline])
             cur = list(entry["runs"][rec.release])
@@ -164,7 +181,7 @@ class RegressionWatch:
                     regression = None
                 else:
                     entry["fired"].add(rec.release)
-            self._save()
+            self._persist()
         return regression
 
     def _baseline(self, entry: dict[str, Any], release: str) -> str | None:

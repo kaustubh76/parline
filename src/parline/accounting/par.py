@@ -84,6 +84,7 @@ class ParBook:
         self._cache: dict[str, Par] = {}
         self._generation: dict[str, int] = {}   # bumped on every record: guards the cache
         self._pinned = {k: self._pinned_par(v) for k, v in config.pinned.items()}
+        self._save_failed = False
         self._load()
 
     # ------------------------------------------------------------- state
@@ -107,6 +108,20 @@ class ParBook:
             "window": self.config.window,
             "runs": {k: [list(r) for r in dq] for k, dq in self._runs.items()},
         })
+
+    def _persist(self) -> None:
+        """Per-run save, best effort (caller holds the lock). A full or read-only disk must
+        not cost the run its verdict: keep the state in memory, warn once, try again on the
+        next run. ``flush`` (at exit) still raises, so the caller can report it."""
+        try:
+            self._save()
+        except Exception as exc:
+            if not self._save_failed:
+                self._save_failed = True
+                log.warning("parline: cannot save par state to %s (%s); keeping it in memory",
+                            self.config.path, exc)
+        else:
+            self._save_failed = False
 
     @staticmethod
     def _pinned_par(spec: Mapping[str, float]) -> Par:
@@ -154,7 +169,7 @@ class ParBook:
             dq.append((float(cost), float(calls), float(duration_s)))
             self._generation[key] = self._generation.get(key, 0) + 1
             self._cache.pop(key, None)
-            self._save()
+            self._persist()
 
     def flush(self) -> None:
         with self._lock:

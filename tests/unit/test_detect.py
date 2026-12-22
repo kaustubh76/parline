@@ -132,3 +132,20 @@ def test_watch_state_survives_restart(tmp_path):
     _feed(w, "v1", 40, lambda i: 0.002, lambda i: True)
     w2 = RegressionWatch(RegressionConfig(path=p))
     assert len(_feed(w2, "v2", 30, lambda i: 0.004, lambda i: True, start=100)) == 1
+
+
+def test_watch_still_fires_when_its_state_cannot_be_saved(monkeypatch):
+    """Review finding: ``observe`` marked a release as fired, then its save raised, so the
+    regression was lost for good. A per-run save is best effort; ``flush`` still raises."""
+    import parline.store as store
+
+    def unwritable(path, data):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(store, "save_json", unwritable)
+    w = RegressionWatch(RegressionConfig(path="/nonexistent/r.json"))
+    assert _feed(w, "v1", 40, lambda i: 0.002, lambda i: True) == []
+    fired = _feed(w, "v2", 30, lambda i: 0.004, lambda i: True, start=100)
+    assert len(fired) == 1 and fired[0][1].release == "repo-scout@v2"
+    with pytest.raises(OSError):
+        w.flush()

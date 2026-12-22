@@ -105,3 +105,21 @@ def test_duration_over_par(steps):
     p = Par(cost=0.002, lo=0, hi=1, calls=2, duration_s=10.0, n=9, provisional=False)
     L = build(steps().chat(0.001).answer(0.001).done(), p, broken=False, duration_s=14.5)
     assert L.duration_over_s == pytest.approx(4.5)
+
+
+def test_par_keeps_learning_when_its_state_cannot_be_saved(monkeypatch):
+    """Review finding: a failed save (read-only or full disk) raised out of ``record`` and
+    aborted the hook's whole agent-span handler. A per-run save is best effort: the run
+    still teaches par in memory; only ``flush`` (at exit) reports the failure."""
+    import parline.store as store
+
+    def unwritable(path, data):
+        raise OSError(30, "Read-only file system")
+
+    monkeypatch.setattr(store, "save_json", unwritable)
+    book = ParBook(ParConfig(path="/nonexistent/par.json"))
+    for _ in range(3):
+        book.record("a", "t", 0.002, 3, 9.0)        # must not raise
+    assert book.get("a", "t").n == 3
+    with pytest.raises(OSError):
+        book.flush()
