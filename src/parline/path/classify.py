@@ -9,7 +9,9 @@ Design notes:
 * Rules are ordered; the first match wins. Keep them inspectable: no LLM, no
   learned model, no network.
 * Regex word boundaries apply at the START of a keyword only, so exception
-  class names (``RateLimited``, ``TimeoutException``, ``NotFound``) match.
+  class names (``RateLimited``, ``TimeoutException``, ``NotFound``) match. A camelCase
+  hump also starts a word, so ``ConnectTimeout``, ``ReadTimeout`` and ``RepoNotFound``
+  match too (a refinement of spec 6.1's wording, same intent).
 
 Two deliberate guards against inventing failures (absence of evidence is not
 evidence of failure):
@@ -46,9 +48,14 @@ _TOOLCALL_FINISH = ("tool_calls", "tool_call", "tool_use", "function_call")
 _TRUNCATED_FINISH = ("length", "max_tokens")
 
 _SEP = r"[\s_-]*"
+# A keyword starts a word: after a non-word character, or at a camelCase hump (lower → upper,
+# compared case-sensitively), so ``ConnectTimeout``/``ReadTimeout`` match like
+# ``TimeoutException`` does. Spec 6.1 says "word boundaries at the start only" so that
+# exception names match; httpx's two commonest timeouts need the hump to fit that intent.
+_START = r"(?:\b|(?-i:(?<=[a-z])(?=[A-Z])))"
 # Order matters: first match wins (spec 6.1 keyword rules).
 _KEYWORD_RULES: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
-    (outcome, re.compile("|".join(rf"\b{p}" for p in patterns), re.IGNORECASE))
+    (outcome, re.compile("|".join(rf"{_START}{p}" for p in patterns), re.IGNORECASE))
     for outcome, patterns in (
         ("ratelimit", (f"rate{_SEP}limit", f"too{_SEP}many{_SEP}requests", "429",
                        f"quota{_SEP}exceeded")),

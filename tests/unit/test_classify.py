@@ -45,6 +45,11 @@ def test_http_status_map(code, body, expected):
     ("NotFound", "notfound"), ("No such file", "notfound"), ("unknown repo foo/bar", "notfound"),
     ("Bad credentials", "denied"), ("permission denied", "denied"),
     ("ValidationError: missing required field", "invalid"), ("all good", None),
+    # camelCase humps start a word too: httpx's commonest timeouts
+    ("httpx.ConnectTimeout", "timeout"), ("ReadTimeout: slow", "timeout"),
+    ("RepoNotFound", "notfound"), ("GitHubRateLimited", "ratelimit"),
+    # ...but a keyword buried in a lowercase word still does not match
+    ("lifetimeout", None), ("cannotfoundation", None), ("CANNOTFOUND", None),
 ])
 def test_keyword_rules_start_anchored(text, expected):
     assert outcome_from_text(text) == expected
