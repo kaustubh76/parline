@@ -1,8 +1,8 @@
 /**
- * Pure helpers for drawing a demo trace (hero TraceStream, span inspector).
+ * Pure helpers for drawing a demo trace (X-ray scanner, span story, span inspector).
  */
 import type { AttrValue, DemoSpan, DemoTrace } from "./data";
-import { COMPONENTS } from "./ledger";
+import { COMPONENTS, issueFor, type Issue, type Ledger } from "./ledger";
 import type { Component } from "./money";
 
 export interface TraceRow {
@@ -85,5 +85,63 @@ export function ledgerParts(agent: DemoSpan): LedgerParts | null {
     par,
     parts: parts.filter((p) => p.usd !== 0),
     stackable: parts.every((p) => p.usd >= 0),
+  };
+}
+
+const isComponent = (v: string | null): v is Component => v !== null && (COMPONENTS as readonly string[]).includes(v);
+
+/** The ledger the hook wrote onto an agent span (parline.*), read back into Ledger form. */
+export function agentLedger(agent: DemoSpan, trace: DemoTrace): Ledger | null {
+  const a = agent.attributes;
+  const actual = num(a["parline.cost.actual"]);
+  const mid = num(a["parline.cost.mid"]);
+  if (actual === null || mid === null) return null;
+  const components = Object.fromEntries(COMPONENTS.map((c) => [c, num(a[`parline.c.${c}`]) ?? 0])) as Record<Component, number>;
+  const dominant = str(a["parline.dominant"]);
+  const chats = trace.spans.filter((s) => spanKind(s.op) === "chat");
+  const priced = chats.filter((s) => num(s.attributes["parline.cost.mid"]) !== null).length;
+  return {
+    cost_mid: mid,
+    cost_actual: actual,
+    provider: components.provider,
+    par: num(a["parline.par"]),
+    over_par: num(a["parline.over_par.usd"]),
+    ratio: num(a["parline.ratio"]),
+    components,
+    dominant: isComponent(dominant) ? dominant : "none",
+    top_span: str(a["parline.top_span"]) ?? "",
+    priced_calls: priced,
+    unpriced_calls: chats.length - priced,
+    waste_calls: 0,
+    duration_over_s: num(a["parline.duration_over_par_s"]),
+  };
+}
+
+export interface DemoIssue {
+  /** The issue the hook raised for this run (null: none, e.g. par still provisional). */
+  raised: Issue | null;
+  /** The issue the same run would raise once par is firm (n >= 5 clean runs). */
+  withFirmPar: Issue | null;
+  provisional: boolean;
+  n: number | null;
+}
+
+/** What Parline's issue rule (issueFor, proven equal to the Python) says about a demo run. */
+export function demoIssue(agent: DemoSpan, trace: DemoTrace): DemoIssue | null {
+  const ledger = agentLedger(agent, trace);
+  const par = num(agent.attributes["parline.par"]);
+  if (!ledger || par === null) return null;
+  const provisional = agent.attributes["parline.par.provisional"] === true;
+  const broken = str(agent.attributes["parline.verdict"]) === "blind";
+  const rule = {
+    agent: str(agent.attributes["gen_ai.agent.name"]) ?? trace.release.split("@")[0] ?? "agent",
+    task: str(agent.attributes["parline.task"]) ?? "default",
+  };
+  const parInput = { cost: par, calls: 0, duration_s: 0, provisional };
+  return {
+    raised: issueFor(ledger, parInput, broken, rule),
+    withFirmPar: issueFor(ledger, { ...parInput, provisional: false }, broken, rule),
+    provisional,
+    n: num(agent.attributes["parline.par.n"]),
   };
 }
