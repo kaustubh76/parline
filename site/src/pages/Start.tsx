@@ -13,6 +13,7 @@ import {
 import type { SetupInput } from "../lib/snippet";
 import { clearState, loadState, saveState } from "../lib/storage";
 import { DoneStep, InitStep, InstallStep, LabelStep, StackStep, VerifyStep, type StepProps } from "../onboarding/steps";
+import { SpanPreview } from "../onboarding/SpanPreview";
 import "../onboarding/Onboarding.css";
 
 const VIEWS: Record<(typeof STEPS)[number]["id"], (p: StepProps) => React.ReactElement> = {
@@ -186,6 +187,7 @@ export function Start() {
             )}
           </div>
         </main>
+        <SpanPreview state={state} />
       </div>
     </div>
   );

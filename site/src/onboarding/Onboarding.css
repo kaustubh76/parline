@@ -510,3 +510,33 @@
     display: none;
   }
 }
+
+/* ---- v2: the live span preview as a third column, tactile hosting tiles */
+@media (min-width: 1280px) {
+  .ob {
+    grid-template-columns: 210px minmax(0, 1fr) 350px;
+    gap: clamp(1.5rem, 1rem + 2vw, 3rem);
+  }
+}
+@media (min-width: 861px) and (max-width: 1279px) {
+  .ob > .sp {
+    grid-column: 2;
+  }
+}
+.ob-card {
+  border: var(--edge-w) solid var(--outline);
+  box-shadow: var(--hard) var(--hard) 0 0 var(--tactile);
+  transition: transform var(--dur-micro) var(--ease-out-expo), box-shadow var(--dur-micro) var(--ease-out-expo), background-color var(--dur-small);
+}
+.ob-card:hover {
+  transform: translate(-2px, -2px);
+  box-shadow: calc(var(--hard) + 2px) calc(var(--hard) + 2px) 0 0 var(--tactile);
+}
+.ob-card.is-on {
+  --ink: #150c29;
+  --ink-muted: #3a2458;
+  background: var(--band-yellow);
+  color: var(--ink);
+  transform: translate(var(--hard), var(--hard));
+  box-shadow: 0 0 0 0 var(--tactile);
+}
