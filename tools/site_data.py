@@ -61,7 +61,8 @@ from parline.detect.issues import (
 from parline.hook import Parline, _Priced
 from parline.pricing.feed import PriceFeed
 from parline.pricing.mark import host_key, mark_call
-from parline.report.statement import load_runs, render
+from parline.report.cli import EXIT_GATE, EXIT_OK
+from parline.report.statement import compare, load_runs, render_comparison
 from parline.types import Ledger, Mark, Match, Par, PathResult, RunRecord, Step
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -653,6 +654,20 @@ def demo_traces(envelopes: Path) -> dict[str, Any]:
     return {"source": source_label(envs), "traces": traces}
 
 
+GATE_ABOVE = 0.15      # the CI gate the site demonstrates: `parline statement --fail-above 0.15`
+
+
+def _gate(lower: float | None) -> dict[str, Any]:
+    """What `parline statement --fail-above 0.15` returns for a comparison: the CLI's own
+    rule (report/cli.py _statement), exit 3 when the interval's lower bound is above it."""
+    failed = lower is not None and lower > GATE_ABOVE
+    return {
+        "threshold": GATE_ABOVE, "lower": lower, "exit": EXIT_GATE if failed else EXIT_OK,
+        "stderr": (f"GATE: spend per success rose by at least {pct(lower)} (90% lower bound) "
+                   f"> {pct(GATE_ABOVE)}") if failed and lower is not None else None,
+    }
+
+
 def demo_statements(runs_path: Path) -> dict[str, Any]:
     runs = load_runs(str(runs_path))
     mine = [r for r in runs if r.agent == AGENT]
@@ -669,8 +684,14 @@ def demo_statements(runs_path: Path) -> dict[str, Any]:
     return {
         "source": {**source_label(r.environment for r in mine), "runs": len(mine)},
         "releases": [{"release": rel, "runs": counts[rel]} for rel in order],
-        "statements": [{"from": a, "to": b, "text": render(mine, AGENT, a, b)} for a, b in pairs],
+        "statements": [_statement(mine, a, b) for a, b in pairs],
     }
+
+
+def _statement(runs: list[RunRecord], a: str, b: str) -> dict[str, Any]:
+    cmp = compare(runs, AGENT, a, b)            # what render() and the CLI both compute
+    return {"from": a, "to": b, "text": render_comparison(cmp),
+            "gate": _gate(cmp.change.lo if cmp.change is not None else None)}
 
 
 def demo(envelopes: Path, runs_path: Path) -> dict[str, Any]:

@@ -138,3 +138,25 @@ def test_demo_never_holds_pilot_runs_and_says_what_it_is() -> None:
         assert source["environment"] not in sd.REFUSED_ENVS
         assert source["kind"] in ("synthetic", "real") and source["label"]
     assert demo["statement_set"]["statements"][0]["text"].startswith("PARLINE STATEMENT")
+
+
+def test_demo_ci_gate_follows_the_cli_rule() -> None:
+    """The site's "run it in CI" shows each pair's exit code: it must be the CLI's own rule,
+    exit 3 exactly when the interval's lower bound is above the threshold."""
+    from parline.report.cli import EXIT_GATE, EXIT_OK
+    statements = _load("demo.json")["statement_set"]["statements"]
+    assert statements
+    for st in statements:
+        gate = st["gate"]
+        assert gate["threshold"] == sd.GATE_ABOVE
+        failed = gate["lower"] is not None and gate["lower"] > gate["threshold"]
+        assert gate["exit"] == (EXIT_GATE if failed else EXIT_OK)
+        assert (gate["stderr"] is not None) == failed
+    assert {s["gate"]["exit"] for s in statements} == {EXIT_GATE, EXIT_OK}  # both paths exist
+
+
+def test_gate_rule_matches_the_cli_on_edge_values() -> None:
+    assert sd._gate(None)["exit"] == 0
+    assert sd._gate(0.15)["exit"] == 0          # strictly above, as in report/cli.py
+    assert sd._gate(0.1500001)["exit"] == 3
+    assert sd._gate(-0.4)["stderr"] is None

@@ -70,8 +70,11 @@
 }
 
 /* The lane: the card rides a full-width rail; x in % of the rail = % of the lane. */
+/* clip, not hidden: the rail slides right by two thirds and must not widen the page, and
+   clip makes no scroll container (the sticky stage keeps working) */
 .story__lane {
   position: relative;
+  overflow: clip;
   height: 340px;
   border: 2px dashed var(--line-strong);
   border-radius: var(--radius-lg);

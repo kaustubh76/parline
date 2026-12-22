@@ -170,3 +170,29 @@
     position: static;
   }
 }
+
+/* write_cost: three big switches rather than a small pill control */
+.si-wc .seg {
+  display: flex;
+  width: 100%;
+  padding: 4px;
+  border: 2px solid var(--outline);
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+.si-wc .seg__opt {
+  flex: 1 1 0;
+  justify-content: center;
+  min-height: 48px;
+  border-radius: 10px;
+  font-weight: 750;
+}
+.si-wc .seg .seg__pill {
+  border: 2px solid var(--edge);
+  border-radius: 10px;
+  background: var(--band-yellow);
+  box-shadow: 2px 2px 0 0 var(--edge);
+}
+.si-wc .seg__opt.is-on {
+  color: #150c29;
+}

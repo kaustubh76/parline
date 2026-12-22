@@ -254,7 +254,7 @@ export function SpanStory() {
   const reduced = useReducedMotion();
   const wide = useMedia("(min-width: 900px)");
   return (
-    <Band tone="ink" id="how" className="story" aria-labelledby="how-title">
+    <Band tone="ink" edge="zigzag" id="how" className="story" aria-labelledby="how-title">
       <m.header className="container story__head" variants={stagger(0.08)} {...reveal}>
         <m.span className="eyebrow" variants={fadeUp}>How it works</m.span>
         <m.h2 id="how-title" className="section__title" variants={fadeUp}>

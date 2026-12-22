@@ -1,108 +1,178 @@
-.iss-grid {
+/* The deck: three cards stacked in one grid cell; the top one drags, flings and flips. */
+.deck-wrap {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--s-4);
-  list-style: none;
-  margin: 0;
-  padding: 0;
+  justify-items: center;
+  gap: var(--s-6);
+  padding-bottom: var(--s-4);
 }
-.iss {
-  --tone: var(--s-warning);
-  --tone-ink: var(--s-warning-ink);
-  display: grid;
-  grid-template-rows: 1fr auto;
-  gap: var(--s-2);
-  perspective: 1200px;
-}
-.iss--error {
-  --tone: var(--s-critical);
-  --tone-ink: var(--s-critical-ink);
-}
-.iss__inner {
+.deck {
   position: relative;
   display: grid;
-  min-height: 290px;
+  width: min(560px, 100%);
+  margin: 0;
+  padding: 0 0 52px; /* room for the cards that peek out below */
+  list-style: none;
+  perspective: 1400px;
+}
+.deckcard {
+  grid-area: 1 / 1;
+  position: relative;
+  display: grid;
+  transform-origin: 50% 100%;
+}
+.deckcard__drag {
+  display: grid;
+  cursor: grab;
+  touch-action: pan-y;
+}
+.deckcard__drag:active {
+  cursor: grabbing;
+}
+.deckcard__inner {
+  display: grid;
   transform-style: preserve-3d;
 }
-.iss__face {
+.deckcard__face {
   grid-area: 1 / 1;
   display: grid;
+  gap: var(--s-2);
   align-content: start;
-  gap: var(--s-3);
-  padding: var(--s-5);
-  border: 1px solid var(--line);
-  border-top: 3px solid var(--tone);
-  border-radius: var(--radius-lg);
-  background: linear-gradient(180deg, color-mix(in srgb, var(--tone) 10%, transparent), transparent 45%), var(--surface);
-  box-shadow: var(--shadow-1);
+  min-height: 300px;
+  padding: var(--s-6) var(--s-6) 4.5rem;
+  border: var(--edge-w) solid var(--edge);
+  border-radius: var(--radius-xl);
+  background: var(--deck-bg, var(--paper));
+  color: #150c29;
+  box-shadow: var(--hard-lg) var(--hard-lg) 0 0 var(--deck-shadow, var(--tactile));
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
 }
-.iss__back {
+.deckcard__back {
   transform: rotateY(180deg);
+  background: var(--paper);
 }
-.iss__icon {
+/* on ink each card casts a contrasting colour; on cream the shadows are ink (tokens --tactile) */
+.deckcard--pink { --deck-bg: var(--band-pink); --deck-shadow: var(--band-yellow); }
+.deckcard--yellow { --deck-bg: var(--band-yellow); --deck-shadow: var(--band-pink); }
+.deckcard--mint { --deck-bg: var(--band-mint); --deck-shadow: var(--band-violet); }
+[data-theme="light"] .deckcard { --deck-shadow: var(--edge); }
+
+.deckcard__icon {
   display: inline-grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--tone) 18%, transparent);
-  color: var(--tone-ink);
+  width: 46px;
+  height: 46px;
+  border: 2.5px solid var(--edge);
+  border-radius: 12px;
+  background: var(--paper);
 }
-.iss__level {
+.deckcard__level {
   justify-self: start;
-  padding: 1px 8px;
-  border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--tone) 18%, transparent);
-  color: var(--tone-ink);
+  padding: 2px 9px;
+  border-radius: 6px;
+  background: #150c29;
+  color: #ffffff;
   font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  font-weight: 700;
-}
-.iss__name {
-  font-size: var(--text-2xl);
-  letter-spacing: -0.03em;
-}
-.iss__k {
-  font-family: var(--font-mono);
-  font-size: 0.66rem;
+  font-size: 11px;
+  font-weight: 750;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: var(--ink-faint);
 }
-.iss__k .muted {
+.deckcard__name {
+  font-size: clamp(2rem, 1.4rem + 2vw, 3rem);
+  font-stretch: var(--display-stretch);
+  font-weight: 800;
+  line-height: 0.95;
+}
+.deckcard__trigger {
+  max-width: 44ch;
+  color: #3a2458;
+}
+.deckcard__k {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 750;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #4f4170;
+}
+.deckcard__note {
   text-transform: none;
   letter-spacing: 0;
+  font-weight: 500;
 }
-.iss__title {
+.deckcard__title {
   font-size: var(--text-sm);
-  font-weight: 600;
-  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
-.iss__fp {
+.deckcard__fp {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 6px;
 }
-.iss__flip {
-  justify-self: start;
+.deckcard__fp code {
+  background: #ece2cc;
+  color: #150c29;
+}
+.deckcard__opens {
+  color: #3a2458;
+  font-size: var(--text-sm);
+}
+.deckcard__flip {
+  position: absolute;
+  left: var(--s-6);
+  bottom: var(--s-5);
+  z-index: 2;
   display: inline-flex;
   align-items: center;
   gap: 6px;
   min-height: 36px;
-  padding: 0 var(--s-3);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-pill);
-  background: var(--surface-2);
+  padding: 0 14px;
+  border: 2px solid var(--edge);
+  border-radius: 10px;
+  background: #150c29;
+  color: #ffffff;
+  font-weight: 700;
   font-size: var(--text-sm);
-  font-weight: 600;
+  box-shadow: 3px 3px 0 0 var(--edge);
+  transition: transform var(--dur-micro) var(--ease-out-expo);
 }
-.iss__flip:hover {
-  background: var(--surface-3);
+.deckcard[inert] .deckcard__flip {
+  opacity: 0;
 }
-@media (max-width: 900px) {
-  .iss-grid {
-    grid-template-columns: 1fr;
+.deckcard__flip:hover {
+  transform: translate(-1px, -1px);
+}
+.deckcard__flip:active {
+  transform: translate(2px, 2px);
+}
+.deckcard__flip:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.deck__controls {
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+}
+.deck__count {
+  min-width: 11ch;
+  text-align: center;
+  font-size: var(--text-sm);
+  color: var(--ink-muted);
+}
+.deck__count b {
+  color: var(--ink);
+  font-size: var(--text-lg);
+}
+
+@media (max-width: 560px) {
+  .deckcard__face {
+    min-height: 340px;
+    padding: var(--s-5) var(--s-5) 4.5rem;
+  }
+  .deck__count-name {
+    display: none;
   }
 }

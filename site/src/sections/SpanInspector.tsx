@@ -119,9 +119,11 @@ export function SpanInspector() {
       title={<>Attributes, not a new UI.</>}
       lede={<>Parline writes onto the spans Sentry already stores, in one update at the end of the hook, so Explore, dashboards and alerts can use them. Numeric ones are queried in the typed form, e.g. <code>sum(tags[parline.over_par.usd,number])</code>.</>}
       aside={<SourceBadge source={DEMO.trace_set.source} />}
+      tone="mint"
+      edge="wave"
     >
       <div className="si">
-        <Card className="si-main" spotlight={false}>
+        <Card className="si-main screen" spotlight={false}>
           <div className="si-main__bar">
             <Segmented label="Which span" value={tab} onChange={setTab}
               options={[{ value: "tool", label: "Tool call" }, { value: "chat", label: "Model call" }, { value: "agent", label: "Agent run" }]} />

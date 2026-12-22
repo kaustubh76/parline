@@ -288,7 +288,9 @@
    paper's focus colour; buttons keep white, since their focus ring sits on the violet. */
 .band--violet .card:not(.screen),
 .band--violet .btn--secondary,
-.band--violet .icon-btn {
+.band--violet .icon-btn,
+.band--violet .seg,
+.band--violet .source {
   --ink: #150c29;
   --ink-muted: #4f4170;
   --ink-faint: #5f5080;

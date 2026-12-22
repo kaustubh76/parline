@@ -55,10 +55,22 @@ export interface DemoTrace {
   spans: DemoSpan[];
 }
 
+export interface StatementGate {
+  /** `parline statement --fail-above <threshold>` */
+  threshold: number;
+  /** Lower bound of the 90% interval of the change in spend per success. */
+  lower: number | null;
+  /** The CLI's exit code: 3 when lower > threshold, else 0. */
+  exit: number;
+  /** What the CLI prints to stderr when the gate fails. */
+  stderr: string | null;
+}
+
 export interface Statement {
   from: string;
   to: string;
   text: string;
+  gate: StatementGate;
 }
 
 export interface DemoData {
