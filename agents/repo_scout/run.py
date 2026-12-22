@@ -288,6 +288,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             llm.close()
     print(f"{done} runs in {time.time() - started:.0f}s, {errors} ended in an error; "
           f"run log: {_shown(log) if hook else 'none (--hook none)'}")
+    # infrastructure, labelled (spec 14.6): connections that had to be reopened
+    print(f"network: {tools.connect_retries} connection retries (GitHub), "
+          f"{getattr(llm, 'connect_retries', 0)} (model)")
     return 0 if done == runs else 130
 
 

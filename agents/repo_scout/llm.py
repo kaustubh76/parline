@@ -29,6 +29,8 @@ from typing import Any
 
 import httpx
 
+from . import net
+
 TEMPERATURE = 0.2
 MAX_TOKENS = 700
 
@@ -53,14 +55,19 @@ class ChatResult:
     billed_usd: float | None = None
     raw: dict[str, Any] = field(default_factory=dict)
     response_id: str = ""
+    connect_retries: int = 0          # repeats of a connection that never opened (net.send)
 
 
 class OpenAICompatible:
     """Reads LLM_BASE_URL, LLM_MODEL, LLM_API_KEY, LLM_PROVIDER. Temperature 0.2, max_tokens 700.
     Request usage accounting (OpenRouter: ``usage: {include: true}``).
-    Retries: none (see tools.py)."""
+    Retries: only a connection that never opened (``net.send``), which cannot have reached
+    the provider and so cannot double-bill. A failed or slow *response* is never repeated:
+    that is the provider's behaviour, kept as the run's error (spec 14.6)."""
 
-    def __init__(self, transport: httpx.BaseTransport | None = None) -> None:
+    def __init__(self, transport: httpx.BaseTransport | None = None, *,
+                 connect_attempts: int = net.CONNECT_ATTEMPTS,
+                 connect_backoff_s: float = net.BACKOFF_S) -> None:
         missing = [k for k in ("LLM_BASE_URL", "LLM_MODEL") if not os.environ.get(k)]
         if missing:
             raise ValueError(f"missing environment variables: {', '.join(missing)}")
@@ -73,6 +80,8 @@ class OpenAICompatible:
             headers["X-Title"] = "repo-scout"
         self._http = httpx.Client(timeout=httpx.Timeout(120.0, connect=10.0),
                                   transport=transport, headers=headers)
+        self._connect_attempts, self._connect_backoff_s = connect_attempts, connect_backoff_s
+        self.connect_retries = 0             # whole collection: reported at the end
 
     def chat(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> ChatResult:
         body: dict[str, Any] = {"model": self.model, "messages": messages, "tools": tools,
@@ -81,16 +90,21 @@ class OpenAICompatible:
         if self.provider == "openrouter":
             body["usage"] = {"include": True}       # per-call billed cost in usage.cost
         try:
-            r = self._http.post(f"{self.base_url}/chat/completions", json=body)
+            r, retries = net.send(
+                lambda: self._http.post(f"{self.base_url}/chat/completions", json=body),
+                attempts=self._connect_attempts, backoff_s=self._connect_backoff_s)
         except httpx.HTTPError as exc:
             raise LLMError(type(exc).__name__, f"request to the model failed: {exc}") from exc
+        self.connect_retries += retries
         if r.status_code >= 400:
             raise LLMError(f"HTTP{r.status_code}", f"model endpoint returned {r.status_code}: "
                                                    f"{r.text[:300]}")
         try:
-            return parse_completion(r.json(), self.model)
+            result = parse_completion(r.json(), self.model)
         except (ValueError, KeyError, IndexError, TypeError) as exc:
             raise LLMError("MalformedResponse", f"unexpected completion body: {exc}") from exc
+        result.connect_retries = retries
+        return result
 
     def close(self) -> None:
         self._http.close()

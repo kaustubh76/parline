@@ -152,6 +152,60 @@ def test_v1_keeps_the_raw_404_body(cfg, sentry_capture):
     assert "/repos/octocat/Hello-World" not in seen                           # no follow-up call
 
 
+# ------------------------------------------- dropped connections (infrastructure)
+def dropping_github(drops: int, path_suffix: str = "/releases/latest"):
+    """The fake GitHub, except that the first ``drops`` connections to a path ending with
+    ``path_suffix`` never open (as measured from the collection machine on 2026-12-22)."""
+    import httpx
+    fake, left = github_transport(), {"n": drops}
+
+    def handler(request):
+        if request.url.path.endswith(path_suffix) and left["n"] > 0:
+            left["n"] -= 1
+            raise httpx.ConnectTimeout("no SYN-ACK", request=request)
+        return fake.handle_request(request)
+
+    return httpx.MockTransport(handler)
+
+
+def run_with_drops(cfg, sentry_capture, drops, attempts):
+    from dataclasses import replace
+    transport, init = sentry_capture
+    hook = Parline(replace(cfg, evidence={"repo-scout": set(EVIDENCE_TOOLS)}))
+    init(hook, release="repo-scout@v3")
+    q = next(x for x in QUESTIONS if x.qid == "rl-vllm")
+    tools = GitHubTools("v3", transport=dropping_github(drops), search_interval_s=0,
+                        connect_attempts=attempts, connect_backoff_s=0.0)
+    RepoScout("v3", Scripted(plan_for("v3", q, 0)), tools).run_many([q])
+    sentry_sdk.flush()
+    spans = [_attrs(s) | {"_status": s.get("status")} for s in transport.spans()]
+    tool = next(s for s in spans if s.get("gen_ai.tool.name") == "get_latest_release")
+    agent = next(s for s in spans if s["sentry.op"] == "gen_ai.invoke_agent")
+    return tool, agent, tools
+
+
+def test_dropped_connections_are_retried_labelled_and_not_the_agents_failure(cfg, sentry_capture):
+    tool, agent, tools = run_with_drops(cfg, sentry_capture, drops=2, attempts=5)
+    assert tool["parline.outcome"] == "ok" and tool["_status"] == "ok"
+    assert tool["repo_scout.connect_retries"] == 2 and tools.connect_retries == 2
+    assert agent["parline.path.verdict"] == "healthy"
+
+
+def test_without_retries_the_same_drop_becomes_a_failed_tool_call(cfg, sentry_capture):
+    tool, agent, _ = run_with_drops(cfg, sentry_capture, drops=1, attempts=1)
+    assert tool["parline.outcome"] == "timeout" and tool["_status"] == "error"
+    assert "repo_scout.connect_retries" not in tool
+    assert agent["parline.path.verdict"] != "healthy"           # what the retries prevent
+
+
+def test_the_graders_truth_survives_a_dropped_connection():
+    q = next(x for x in QUESTIONS if x.qid == "rl-vllm")
+    tools = GitHubTools("v3", transport=dropping_github(1), search_interval_s=0,
+                        connect_backoff_s=0.0)
+    grader = Grader(tools.latest_tag, [q])
+    assert grader.truth[q.expect_repo] and tools.connect_retries == 1
+
+
 # ----------------------------------------------------------------- runner
 @pytest.fixture
 def sandbox(tmp_path, monkeypatch):

@@ -22,6 +22,10 @@ Concretely: a rate-limited response makes the tool sleep for the time GitHub ask
 (capped) and repeat that one request once. Rate limits are infrastructure, not
 agent behaviour, and must not leak into the measured paths. The wait is recorded
 on the span (``repo_scout.rate_limit_wait_s``) so it stays visible.
+
+For the same reason a request whose connection never opened is repeated (``net.send``:
+connect errors only, up to 5 attempts, connect timeout 4 s), and the number of repeats is
+recorded on the span (``repo_scout.connect_retries``).
 """
 
 from __future__ import annotations
@@ -38,6 +42,7 @@ import sentry_sdk
 
 from parline import conventions as C
 
+from . import net
 from .classifiers import NO_RELEASE
 from .prompts import BEHAVIOUR
 
@@ -98,7 +103,9 @@ def rate_limit_wait(r: httpx.Response, now: float | None = None) -> float | None
 class GitHubTools:
     def __init__(self, release: str, token: str | None = None,
                  transport: httpx.BaseTransport | None = None,
-                 search_interval_s: float = 2.1) -> None:
+                 search_interval_s: float = 2.1, *,
+                 connect_attempts: int = net.CONNECT_ATTEMPTS,
+                 connect_backoff_s: float = net.BACKOFF_S) -> None:
         if release not in BEHAVIOUR:
             raise ValueError(f"unknown release {release!r}")
         self.release = release
@@ -107,14 +114,18 @@ class GitHubTools:
                    "X-GitHub-Api-Version": "2022-11-28"}
         if token:
             headers["Authorization"] = f"Bearer {token}"
-        self._http = httpx.Client(base_url=GITHUB, headers=headers, timeout=15.0,
+        self._http = httpx.Client(base_url=GITHUB, headers=headers,
+                                  timeout=httpx.Timeout(15.0, connect=4.0),
                                   follow_redirects=True, transport=transport)
+        self._connect_attempts, self._connect_backoff_s = connect_attempts, connect_backoff_s
+        self.connect_retries = 0             # whole collection: reported at the end
         self._search = _Pacer(search_interval_s)
         self._tools: dict[str, Callable[..., Any]] = {
             "search_repos": self.search_repos, "get_latest_release": self.get_latest_release,
             "get_readme": self.get_readme, "search_issues": self.search_issues}
         self._last_status: int | None = None
         self._waited: float | None = None     # set when a rate-limited request was repeated
+        self._retried: int | None = None      # set when a connection had to be reopened
 
     # ------------------------------------------------------------- schemas
     def schemas(self) -> list[dict[str, Any]]:
@@ -153,7 +164,7 @@ class GitHubTools:
             C.IN_OP: C.OP_TOOL, ATTR_OPERATION: "execute_tool", C.IN_AGENT_NAME: AGENT_NAME,
             C.IN_TOOL_NAME: name, C.IN_TOOL_ARGS: args_json,
         }) as span:
-            self._last_status, self._waited = None, None
+            self._last_status, self._waited, self._retried = None, None, None
             try:
                 fn = self._tools.get(name)
                 if fn is None:
@@ -176,6 +187,8 @@ class GitHubTools:
                 span.set_attribute(C.IN_HTTP_STATUS, self._last_status)
             if self._waited is not None:
                 span.set_attribute(ATTR_WAIT, round(self._waited, 2))
+            if self._retried is not None:
+                span.set_attribute(net.ATTR_CONNECT_RETRIES, self._retried)
             span.set_attribute(C.IN_TOOL_RESULT, content[:RESULT_SPAN_CHARS])
         return content[:RESULT_MODEL_CHARS]
 
@@ -186,7 +199,7 @@ class GitHubTools:
         for attempt in (1, 2):
             if search:
                 self._search.wait()
-            r = self._http.get(path, params=params, headers=headers)
+            r = self._send(lambda: self._http.get(path, params=params, headers=headers))
             wait = rate_limit_wait(r)
             if wait is None or attempt == 2:
                 self._last_status = r.status_code
@@ -195,6 +208,15 @@ class GitHubTools:
             self._waited = (self._waited or 0.0) + wait
             time.sleep(wait)
         raise AssertionError("unreachable")  # pragma: no cover
+
+    def _send(self, request: Callable[[], httpx.Response]) -> httpx.Response:
+        """One request through ``net.send``; repeats of an unopened connection are counted."""
+        r, retries = net.send(request, attempts=self._connect_attempts,
+                              backoff_s=self._connect_backoff_s)
+        if retries:
+            self._retried = (self._retried or 0) + retries
+            self.connect_retries += retries
+        return r
 
     def _exists(self, owner: str, repo: str) -> bool:
         """One ``GET /repos/{o}/{n}``. The span keeps the status of the call the model asked
@@ -283,7 +305,7 @@ class GitHubTools:
     # ------------------------------------------------------------ grading
     def latest_tag(self, full_name: str) -> str | None:
         """Ground truth for the grader: no span, no pacing concerns (one call per repo)."""
-        r = self._http.get(f"/repos/{full_name}/releases/latest")
+        r = self._send(lambda: self._http.get(f"/repos/{full_name}/releases/latest"))
         if r.status_code != 200:
             return None
         tag = r.json().get("tag_name")

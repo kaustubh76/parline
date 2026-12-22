@@ -31,6 +31,7 @@ from sentry_sdk.ai.utils import set_conversation_id
 
 from parline import conventions as C
 
+from . import net
 from .llm import MAX_TOKENS, TEMPERATURE, ChatResult, LLMError
 from .prompts import prompt_for
 from .questions import Question
@@ -214,4 +215,6 @@ class RepoScout:
                 span.set_attribute(C.IN_BILLED_USD, r.billed_usd)
             if r.served_by:
                 span.set_attribute(C.IN_SERVED_BY, r.served_by)
+            if r.connect_retries:
+                span.set_attribute(net.ATTR_CONNECT_RETRIES, r.connect_retries)
         return r
