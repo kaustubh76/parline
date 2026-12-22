@@ -1,83 +1,135 @@
+/*
+ * Tactile button: a static hard-shadow block (::before) and a face on top of it.
+ * Hover lifts the face off the shadow, press pushes it into the shadow. Transforms only.
+ * Colours come from the surface it sits on (tokens.css: --cta-bg, --tactile, --outline),
+ * so the same button reads right on ink, cream and every colour band.
+ */
 .btn {
+  --btn-shadow: var(--tactile);
+  --btn-edge: var(--outline);
   position: relative;
   isolation: isolate;
   display: inline-flex;
+  vertical-align: middle;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: inherit;
+  text-decoration: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.btn::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--btn-shadow);
+  transform: translate(var(--hard), var(--hard));
+}
+
+.btn__face {
+  position: relative;
+  display: inline-flex;
+  flex: 1;
   align-items: center;
   justify-content: center;
   gap: var(--s-2);
-  border: 1px solid transparent;
-  border-radius: var(--radius-pill);
-  font-weight: 650;
+  border: var(--edge-w) solid var(--btn-edge);
+  border-radius: inherit;
+  background: var(--btn-bg);
+  color: var(--btn-ink);
+  font-weight: 700;
   letter-spacing: -0.005em;
   line-height: 1;
-  text-decoration: none;
   white-space: nowrap;
   overflow: hidden;
-  user-select: none;
-  -webkit-tap-highlight-color: transparent;
   transition:
+    transform var(--dur-micro) var(--ease-out-expo),
     background-color var(--dur-small) var(--ease-out-expo),
-    border-color var(--dur-small) var(--ease-out-expo),
-    box-shadow var(--dur-small) var(--ease-out-expo),
     color var(--dur-small) var(--ease-out-expo);
 }
 
-.btn--sm {
+.btn:hover .btn__face {
+  transform: translate(-2px, -2px);
+}
+.btn:active .btn__face,
+.btn[aria-pressed="true"] .btn__face {
+  transform: translate(var(--hard), var(--hard));
+}
+
+.btn--sm .btn__face {
   min-height: 34px;
   padding: 0 var(--s-3);
   font-size: var(--text-sm);
 }
-.btn--md {
-  min-height: 44px;
+.btn--md .btn__face {
+  min-height: 46px;
   padding: 0 var(--s-5);
-  font-size: 0.95rem;
+  font-size: 0.97rem;
 }
-.btn--lg {
-  min-height: 54px;
+.btn--lg .btn__face {
+  min-height: 58px;
   padding: 0 var(--s-6);
   font-size: var(--text-lg);
 }
+.btn--lg {
+  border-radius: var(--radius-lg);
+}
 
 .btn--primary {
-  background: var(--cta-gradient);
-  color: var(--cta-ink);
-  box-shadow: var(--glow-violet);
-}
-.btn--primary:hover {
-  box-shadow: 0 0 0 1px rgb(233 71 155 / 0.45), 0 18px 50px -14px rgb(233 71 155 / 0.6);
+  --btn-bg: var(--cta-bg);
+  --btn-ink: var(--cta-ink);
+  --btn-edge: var(--edge);
+  --btn-shadow: var(--tactile-alt);
 }
 
 .btn--secondary {
-  background: var(--surface-2);
-  border-color: var(--line-strong);
-  color: var(--ink);
+  --btn-bg: var(--surface-2);
+  --btn-ink: var(--ink);
 }
 .btn--secondary:hover {
-  background: var(--surface-3);
-  border-color: color-mix(in srgb, var(--brand-violet) 55%, var(--line-strong));
+  --btn-bg: var(--surface-3);
 }
 
 .btn--ghost {
-  background: transparent;
-  color: var(--ink-muted);
+  --btn-bg: transparent;
+  --btn-ink: var(--ink-muted);
+  --btn-edge: transparent;
 }
-.btn--ghost:hover {
+.btn--ghost::before {
+  display: none;
+}
+.btn--ghost:hover .btn__face,
+.btn--ghost:active .btn__face {
+  transform: none;
   background: var(--surface-2);
   color: var(--ink);
 }
-.btn--ghost[aria-pressed="true"] {
+.btn--ghost[aria-pressed="true"] .btn__face {
+  transform: none;
   background: var(--surface-3);
   color: var(--ink);
+  border-color: var(--outline);
 }
 
 .btn:disabled {
   opacity: 0.5;
-  box-shadow: none;
+}
+.btn:disabled .btn__face {
+  transform: none;
 }
 
 .btn__icon {
   display: inline-flex;
   flex: none;
+  transition: transform var(--dur-small) var(--ease-spring);
+}
+.btn:hover .btn__icon--right {
+  transform: translateX(3px);
 }
 
 .btn__label {
@@ -88,7 +140,7 @@
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: linear-gradient(110deg, transparent 20%, rgb(255 255 255 / 0.28) 45%, transparent 70%);
+  background: linear-gradient(110deg, transparent 20%, rgb(255 255 255 / 0.5) 45%, transparent 70%);
   transform: translateX(-120%);
   pointer-events: none;
 }

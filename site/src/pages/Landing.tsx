@@ -1,16 +1,6 @@
-import { startTransition, useEffect, useState } from "react";
-import { ClosingCta, Footer } from "../sections/Closing";
-import { Detector } from "../sections/Detector";
-import { Guarantees } from "../sections/Guarantees";
+import { lazy, startTransition, Suspense, useCallback, useEffect, useState } from "react";
 import { Hero } from "../sections/Hero";
-import { HowItWorks } from "../sections/HowItWorks";
-import { Issues } from "../sections/Issues";
-import { MarketMarks } from "../sections/MarketMarks";
 import { Nav, type NavLink } from "../sections/Nav";
-import { Playground } from "../sections/Playground";
-import { Problem } from "../sections/Problem";
-import { SpanInspector } from "../sections/SpanInspector";
-import { Statement } from "../sections/Statement";
 
 const LINKS: NavLink[] = [
   { id: "how", label: "How it works" },
@@ -19,6 +9,10 @@ const LINKS: NavLink[] = [
   { id: "statement", label: "Statement" },
   { id: "market", label: "Market marks" },
 ];
+
+// Below the hero lives in its own chunk (code-split): the first paint ships nav + hero only.
+const LandingRest = lazy(() => import("./LandingRest"));
+const LandingFooter = lazy(() => import("./LandingRest").then((mod) => ({ default: mod.Footer })));
 
 /** The page renders after the script loads, so the browser's own jump to #section finds
  * nothing: do it once the sections exist (links like /#playground from the onboarding). */
@@ -32,8 +26,8 @@ function useHashScroll(ready: boolean) {
   }, [ready]);
 }
 
-/** Below-the-fold sections mount right after the first paint, as a transition: React
- * renders them in interruptible slices instead of one long task that blocks input. */
+/** Below-the-fold sections load and mount right after the first paint, as a transition:
+ * React renders them in interruptible slices instead of one long task that blocks input. */
 function useDeferredMount(): boolean {
   const [ready, setReady] = useState(false);
   useEffect(() => {
@@ -45,29 +39,26 @@ function useDeferredMount(): boolean {
 
 export function Landing() {
   const ready = useDeferredMount();
-  useHashScroll(ready);
+  const [mounted, setMounted] = useState(false);
+  const onMounted = useCallback(() => setMounted(true), []);
+  useHashScroll(mounted);
   return (
     <>
       <a className="skip-link" href="#main">Skip to content</a>
-      <Nav links={LINKS} ready={ready} />
+      <Nav links={LINKS} ready={mounted} />
       <main id="main">
         <Hero />
-        <Problem />
-        <HowItWorks />
         {ready && (
-          <>
-            <Playground />
-            <SpanInspector />
-            <Issues />
-            <Statement />
-            <Detector />
-            <MarketMarks />
-            <Guarantees />
-            <ClosingCta />
-          </>
+          <Suspense fallback={null}>
+            <LandingRest onMounted={onMounted} />
+          </Suspense>
         )}
       </main>
-      {ready && <Footer />}
+      {ready && (
+        <Suspense fallback={null}>
+          <LandingFooter />
+        </Suspense>
+      )}
     </>
   );
 }

@@ -1,11 +1,12 @@
 import { ArrowRight, Code, Menu, X } from "lucide-react";
-import { AnimatePresence, m } from "motion/react";
+import { AnimatePresence, m, useScroll, useSpring } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "../components/Button";
 import { Logo } from "../components/Logo";
 import { ThemeToggle } from "../components/ThemeToggle";
 import { REPO_URL, START_URL } from "../config";
 import { spring } from "../lib/motion";
+import { MotionToggle } from "../motion/MotionPause";
 import "./Nav.css";
 
 export interface NavLink {
@@ -47,6 +48,9 @@ export function Nav({ links, home = "#top", ready = true }: { links: NavLink[]; 
   const [open, setOpen] = useState(false);
   const ids = useMemo(() => links.map((l) => l.id), [links]);
   const active = useActiveSection(ids, ready);
+  // The page's progress, drawn as a par line filling along the bar (transform only).
+  const { scrollYProgress } = useScroll();
+  const progress = useSpring(scrollYProgress, { stiffness: 260, damping: 40, restDelta: 0.001 });
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 12);
@@ -82,6 +86,7 @@ export function Nav({ links, home = "#top", ready = true }: { links: NavLink[]; 
           {REPO_URL && (
             <Button href={REPO_URL} external variant="ghost" size="sm" icon={<Code size={16} />}>Source</Button>
           )}
+          <MotionToggle className="nav__motion" />
           <ThemeToggle />
           <Button href={START_URL} variant="primary" size="sm" iconRight={<ArrowRight size={15} />} className="nav__cta">
             Get started
@@ -90,6 +95,7 @@ export function Nav({ links, home = "#top", ready = true }: { links: NavLink[]; 
             {open ? <X size={18} aria-hidden="true" /> : <Menu size={18} aria-hidden="true" />}
           </button>
         </div>
+        <m.span className="nav__progress" style={{ scaleX: progress }} aria-hidden="true" />
       </div>
       <AnimatePresence>
         {open && (

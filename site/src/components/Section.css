@@ -1,6 +1,5 @@
 .section {
-  position: relative;
-  padding-block: clamp(3.5rem, 2.5rem + 4vw, 6.5rem);
+  padding-block: clamp(4rem, 3rem + 4vw, 7.5rem);
 }
 
 .section__head {
@@ -15,7 +14,7 @@
 .section__titles {
   display: grid;
   gap: var(--s-4);
-  max-width: 760px;
+  max-width: 880px;
   min-width: 0;
 }
 
@@ -26,5 +25,9 @@
 .section__lede {
   font-size: var(--text-lg);
   color: var(--ink-muted);
-  max-width: 64ch;
+  max-width: 62ch;
+}
+
+.section__hint {
+  margin-top: var(--s-1);
 }

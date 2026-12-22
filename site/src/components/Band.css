@@ -1,0 +1,58 @@
+.band {
+  position: relative;
+  background: var(--band-bg, var(--bg));
+  color: var(--ink);
+}
+
+/*
+ * The edge sits just above the band, in the band's colour, and bites into the band above.
+ * The strip is wider than the band by a whole number of pattern periods and slides left by
+ * exactly that much, so the loop is seamless; only transform changes (compositor work).
+ */
+.band__edge {
+  --edge-h: 22px;
+  --edge-period: 120px;
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(-1 * var(--edge-h) + 1px);
+  height: var(--edge-h);
+  overflow: hidden;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.band__edge-strip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: calc(100% + 4 * var(--edge-period));
+  background: var(--band-bg, var(--bg));
+  -webkit-mask: var(--edge-mask) repeat-x left bottom / var(--edge-period) var(--edge-h);
+  mask: var(--edge-mask) repeat-x left bottom / var(--edge-period) var(--edge-h);
+  animation: band-drift 16s linear infinite;
+}
+
+@keyframes band-drift {
+  to {
+    transform: translateX(calc(-4 * var(--edge-period)));
+  }
+}
+
+.band__edge--wave {
+  --edge-period: 120px;
+  --edge-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='120' height='22' viewBox='0 0 120 22' preserveAspectRatio='none'><path d='M0 11 C15 11 15 2 30 2 S45 11 60 11 S75 20 90 20 S105 11 120 11 V22 H0 Z' fill='black'/></svg>");
+}
+
+.band__edge--zigzag {
+  --edge-period: 28px;
+  --edge-h: 16px;
+  --edge-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='28' height='16' viewBox='0 0 28 16' preserveAspectRatio='none'><path d='M0 16 L14 1 L28 16 Z' fill='black'/></svg>");
+}
+
+.band__edge--scallop {
+  --edge-period: 44px;
+  --edge-h: 22px;
+  --edge-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='44' height='22' viewBox='0 0 44 22'><path d='M0 22 A22 22 0 0 1 44 22 Z' fill='black'/></svg>");
+}

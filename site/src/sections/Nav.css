@@ -1,22 +1,48 @@
+/* A floating tactile bar: outline, hard shadow, opaque so it reads over every colour band. */
 .nav {
   position: sticky;
   top: 0;
   z-index: 50;
-  transition: background-color var(--dur-section) var(--ease-out-expo), border-color var(--dur-section), backdrop-filter var(--dur-section);
-  border-bottom: 1px solid transparent;
-}
-.nav.is-scrolled {
-  background: color-mix(in srgb, var(--bg) 72%, transparent);
-  backdrop-filter: blur(14px) saturate(1.4);
-  -webkit-backdrop-filter: blur(14px) saturate(1.4);
-  border-bottom-color: var(--line);
+  padding-top: var(--s-3);
+  pointer-events: none;
 }
 
 .nav__inner {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: var(--s-5);
-  height: 68px;
+  gap: var(--s-4);
+  height: 62px;
+  max-width: calc(var(--container) - 2 * var(--gutter));
+  padding-inline: var(--s-3) var(--s-2);
+  border: var(--edge-w) solid var(--outline);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  box-shadow: var(--hard) var(--hard) 0 0 var(--tactile);
+  pointer-events: auto;
+  transition: box-shadow var(--dur-section) var(--ease-out-expo), transform var(--dur-section) var(--ease-out-expo);
+}
+@media (max-width: 1280px) {
+  .nav__inner {
+    max-width: none;
+    margin-inline: var(--gutter);
+  }
+}
+.nav.is-scrolled .nav__inner {
+  box-shadow: var(--hard-lg) var(--hard-lg) 0 0 var(--tactile);
+}
+
+/* scroll progress: a par line along the bottom of the bar */
+.nav__progress {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: -2px;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--brand-gradient);
+  transform-origin: left center;
+  pointer-events: none;
 }
 
 .nav__brand {
@@ -34,33 +60,39 @@
 .nav__link {
   position: relative;
   padding: var(--s-2) var(--s-3);
-  border-radius: var(--radius-pill);
+  border-radius: 10px;
   color: var(--ink-muted);
   font-size: var(--text-sm);
-  font-weight: 600;
+  font-weight: 650;
   text-decoration: none;
   transition: color var(--dur-small);
 }
 .nav__link span {
   position: relative;
 }
-.nav__link:hover,
-.nav__link.is-active {
+.nav__link:hover {
   color: var(--ink);
+}
+.nav__link.is-active {
+  color: #150c29;
 }
 .nav__pill {
   position: absolute;
   inset: 0;
-  border-radius: var(--radius-pill);
-  background: var(--surface-2);
-  box-shadow: inset 0 0 0 1px var(--line-strong);
+  border: 2px solid var(--edge);
+  border-radius: 10px;
+  background: var(--band-yellow);
 }
 
 .nav__actions {
   display: flex;
   align-items: center;
-  gap: var(--s-2);
+  gap: var(--s-3);
   margin-left: auto;
+}
+.nav__actions .icon-btn {
+  width: 38px;
+  height: 38px;
 }
 
 .nav__menu {
@@ -69,12 +101,14 @@
 
 .nav__sheet {
   position: absolute;
-  left: 0;
-  right: 0;
-  top: 100%;
+  left: var(--gutter);
+  right: var(--gutter);
+  top: calc(100% + var(--s-3));
+  border: var(--edge-w) solid var(--outline);
+  border-radius: var(--radius-lg);
   background: var(--bg);
-  border-bottom: 1px solid var(--line);
-  box-shadow: var(--shadow-2);
+  box-shadow: var(--hard-lg) var(--hard-lg) 0 0 var(--tactile);
+  pointer-events: auto;
 }
 .nav__sheet-links {
   display: grid;
@@ -86,15 +120,16 @@
   border-radius: var(--radius-sm);
   color: var(--ink);
   font-family: var(--font-display);
-  font-size: var(--text-xl);
-  font-weight: 700;
+  font-size: var(--text-2xl);
+  font-stretch: var(--display-stretch);
+  font-weight: 800;
   text-decoration: none;
 }
 .nav__sheet-links > .btn {
   margin-top: var(--s-3);
 }
 
-@media (max-width: 980px) {
+@media (max-width: 1080px) {
   .nav__links {
     display: none;
   }
@@ -102,8 +137,11 @@
     display: inline-grid;
   }
 }
-@media (max-width: 520px) {
+@media (max-width: 560px) {
   .nav__cta {
     display: none;
+  }
+  .nav__actions {
+    gap: var(--s-2);
   }
 }

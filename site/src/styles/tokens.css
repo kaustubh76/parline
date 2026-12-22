@@ -1,49 +1,93 @@
 /*
- * Parline design tokens. Dark is the default; [data-theme="light"] swaps every value.
+ * Parline design tokens, v2: colour-blocked and tactile.
  *
- * Cause colours (the five shortfall components) are a categorical palette, validated with
- * the dataviz skill's validate_palette.js in fixed order failure > waste > detour > bloat >
- * provider: dark passes every gate on #241840 and #120B1F (worst adjacent CVD ΔE 11.1,
- * normal-vision ≥ 20.5, contrast ≥ 3:1); light passes on #FFFFFF with three slots below 3:1,
- * so every segment carries a visible name label (the relief rule). Red next to amber fails
- * deuteranopia (ΔE 7.1), which is why failure is hot pink, not red.
+ * Three surface families:
+ *  1. The page base follows the theme: deep ink (dark, the default) or warm cream (light).
+ *  2. Colour bands (.band--violet/pink/yellow/mint/orange) are the same in both themes. Each one
+ *     redefines the text, surface and tactile variables below, so any component inside a band
+ *     adapts without knowing which band it is in.
+ *  3. Screens (.screen) are always dark ink, in both themes. Every chart sits on a screen, so
+ *     charts always use the dark cause palette, which passes every validator gate there.
  *
- * Verdicts use the reserved status palette, always with an icon and a label.
- * Text pairs were measured (WCAG 2 ratio): ink 14.8:1, muted 7.5:1, faint 5.4:1 on cards.
+ * Measured (WCAG 2 ratio):
+ *   text:  ink on cream 17.7, ink on yellow 13.0, ink on mint 11.5, ink on orange 8.0,
+ *          ink on pink 6.7, white on violet 5.05, muted ink on pink 4.74 (the lowest);
+ *          #fbf7ff on ink 17.8, muted #c9bce8 on screen 9.4, faint #a796cf on screen 6.3.
+ *   UI:    hard shadows on ink: yellow 13.0, pink 6.7, mint 11.5, violet 3.7 (>= 3:1);
+ *          edges on bands: ink on pink 6.9, on violet 3.9; field border 3.6 / 3.2 / 4.1
+ *          (screen, raised, page) and 4.1 / 3.95 (paper, cream).
+ *   focus: yellow on ink 13.0; ink on every light band; white on violet 5.05.
+ *
+ * Cause colours (the five shortfall components) are a categorical palette validated with the
+ * dataviz skill's validate_palette.js in fixed order failure > waste > detour > bloat >
+ * provider. The dark set passes every gate on the screen #22163f (worst adjacent CVD ΔE 11.1,
+ * normal-vision 21.1, contrast >= 3:1). The light set, used only off-screen (chips on paper),
+ * passes with three slots below 3:1 on #fffdf8, so those always carry a visible label. Red
+ * next to amber fails deuteranopia (ΔE 7.1), which is why failure is hot pink, not red.
  */
+
+:root {
+  /* the colour bands: identical in both themes */
+  --band-violet: #6b4eff;
+  --band-pink: #ff5fa8;
+  --band-yellow: #ffd23f;
+  --band-mint: #42e2b8;
+  --band-orange: #ff8a3d;
+  --band-cream: #fff7ea;
+  --edge: #0f0820;
+  --ink-0: #150c29;
+  --paper: #fffdf8;
+  --paper-2: #f6efe1;
+  --paper-ink: #150c29;
+  --paper-muted: #4f4170;
+  --screen: #22163f;
+  --screen-2: #2d1f52;
+  --screen-line: #3b2b66;
+
+  /* tactile geometry */
+  --edge-w: 2.5px;
+  --hard: 4px;
+  --hard-lg: 7px;
+}
 
 :root,
 [data-theme="dark"] {
   color-scheme: dark;
 
   /* surfaces */
-  --bg: #120b1f;
-  --bg-2: #160e27;
-  --surface: #1b1230;
-  --surface-2: #241840;
-  --surface-3: #2f2152;
-  --line: rgb(255 255 255 / 0.08);
-  --line-strong: rgb(255 255 255 / 0.16);
-  /* form-control edges: >= 3:1 against field, card and page (WCAG 1.4.11): 3.9 / 3.5 / 4.1 */
+  --bg: #150c29;
+  --bg-2: #1b1033;
+  --surface: #22163f;
+  --surface-2: #2d1f52;
+  --surface-3: #3a2a66;
+  --line: rgb(255 255 255 / 0.1);
+  --line-strong: rgb(255 255 255 / 0.2);
+  /* form-control edges: >= 3:1 against field, card and page (WCAG 1.4.11) */
   --field-border: #7d6ca0;
   --scrim: rgb(10 6 18 / 0.72);
 
   /* text */
-  --ink: #f6f1ff;
-  --ink-muted: #b8a8d9;
-  --ink-faint: #9c8cc0;
-  --ink-inverse: #120b1f;
+  --ink: #fbf7ff;
+  --ink-muted: #c9bce8;
+  --ink-faint: #a796cf;
+  --ink-inverse: #150c29;
   --link: #c4b5fd;
+
+  /* tactile: what a hard shadow and an outline are on this surface */
+  --tactile: var(--band-yellow);
+  --tactile-alt: var(--band-pink);
+  --outline: var(--screen-line);
+  --cta-bg: var(--band-yellow);
+  --cta-ink: #150c29;
+  --focus: #ffd23f;
 
   /* brand */
   --brand-violet: #7c5cff;
-  --brand-pink: #e9479b;
+  --brand-pink: #ff5fa8;
   --brand-orange: #ff8a3d;
   --brand-yellow: #ffd23f;
-  --brand-gradient: linear-gradient(100deg, #7c5cff 0%, #e9479b 45%, #ff8a3d 78%, #ffd23f 100%);
+  --brand-gradient: linear-gradient(100deg, #8d72ff 0%, #ff5fa8 45%, #ff8a3d 78%, #ffd23f 100%);
   --cta-gradient: linear-gradient(100deg, #6a45f5 0%, #9b3bbd 50%, #c8327e 100%);
-  --cta-ink: #ffffff;
-  --focus: #ffd23f;
 
   /* cause colours (categorical, validated; see header) */
   --c-failure: #e24d8b;
@@ -80,37 +124,42 @@
   --shadow-2: 0 1px 0 rgb(255 255 255 / 0.06) inset, 0 24px 60px -24px rgb(0 0 0 / 0.75);
   --glow-violet: 0 0 0 1px rgb(124 92 255 / 0.35), 0 12px 40px -12px rgb(124 92 255 / 0.55);
   --aurora-opacity: 1;
-  --grain-opacity: 0.06;
+  --grain-opacity: 0.05;
+  --dot-color: 201 188 232;
 }
 
 [data-theme="light"] {
   color-scheme: light;
 
-  --bg: #fbf8ff;
-  --bg-2: #f4eefc;
-  --surface: #ffffff;
-  --surface-2: #f7f2ff;
-  --surface-3: #eee5fb;
-  --line: rgb(27 18 48 / 0.1);
-  --line-strong: rgb(27 18 48 / 0.2);
-  --field-border: #857599; /* 4.2 / 3.8 / 4.0 */
-  --scrim: rgb(27 18 48 / 0.4);
+  --bg: #fff7ea;
+  --bg-2: #fbefda;
+  --surface: #fffdf8;
+  --surface-2: #f6efe1;
+  --surface-3: #eee3cd;
+  --line: rgb(21 12 41 / 0.12);
+  --line-strong: rgb(21 12 41 / 0.24);
+  --field-border: #857599;
+  --scrim: rgb(21 12 41 / 0.4);
 
-  --ink: #1b1230;
-  --ink-muted: #5b4b7a;
-  --ink-faint: #6b5b8a;
+  --ink: #150c29;
+  --ink-muted: #4f4170;
+  --ink-faint: #5f5080;
   --ink-inverse: #ffffff;
-  --link: #5b3df0;
+  --link: #5b3df5;
 
-  --cta-ink: #ffffff;
-  --focus: #6a45f5;
+  --tactile: var(--edge);
+  --tactile-alt: var(--band-violet);
+  --outline: var(--edge);
+  --cta-bg: var(--band-yellow);
+  --cta-ink: #150c29;
+  --focus: #5b3df5;
 
   --c-failure: #ee7fac;
   --c-waste: #f2a600;
   --c-detour: #00b894;
   --c-bloat: #6a4ce2;
   --c-provider: #008a17;
-  --c-par: #1b1230;
+  --c-par: #150c29;
 
   --s-good: #0aac23;
   --s-good-ink: #006c10;
@@ -123,14 +172,159 @@
   --s-neutral: #8b7aae;
   --s-neutral-ink: #5b4b7a;
 
-  --code-bg: #1b1230;
+  --code-bg: #150c29;
   --code-ink: #f1ebff;
 
   --shadow-1: 0 1px 0 rgb(255 255 255 / 0.8) inset, 0 8px 24px -14px rgb(43 22 92 / 0.28);
   --shadow-2: 0 1px 0 rgb(255 255 255 / 0.8) inset, 0 24px 60px -28px rgb(43 22 92 / 0.35);
   --glow-violet: 0 0 0 1px rgb(106 69 245 / 0.3), 0 12px 40px -14px rgb(106 69 245 / 0.45);
   --aurora-opacity: 0.55;
-  --grain-opacity: 0.035;
+  --grain-opacity: 0.03;
+  --dot-color: 79 65 112;
+}
+
+/* Screens: always dark, whatever the theme or band. Charts live here. */
+.screen,
+[data-theme="light"] .screen {
+  color-scheme: dark;
+  --bg: #150c29;
+  --surface: #22163f;
+  --surface-2: #2d1f52;
+  --surface-3: #3a2a66;
+  --line: rgb(255 255 255 / 0.1);
+  --line-strong: rgb(255 255 255 / 0.2);
+  --field-border: #7d6ca0;
+  --ink: #fbf7ff;
+  --ink-muted: #c9bce8;
+  --ink-faint: #a796cf;
+  --ink-inverse: #150c29;
+  --link: #c4b5fd;
+  --focus: #ffd23f;
+  --c-failure: #e24d8b;
+  --c-waste: #d28e05;
+  --c-detour: #00a888;
+  --c-bloat: #9887ef;
+  --c-provider: #0aac23;
+  --c-par: #f6f1ff;
+  --s-good-ink: #3ddc58;
+  --s-warning-ink: #fbb315;
+  --s-serious-ink: #f18a59;
+  --s-critical-ink: #ff6b6c;
+  --s-neutral-ink: #b8a8d9;
+  --code-bg: #0e0818;
+  --dot-color: 201 188 232;
+  color: var(--ink);
+}
+
+/* Light colour bands share one mini-theme: ink text, paper cards, ink edges and shadows. */
+.band--pink,
+.band--yellow,
+.band--mint,
+.band--orange,
+.band--cream {
+  color-scheme: light;
+  --surface: var(--paper);
+  --surface-2: var(--paper-2);
+  --surface-3: #ece2cc;
+  --line: rgb(21 12 41 / 0.16);
+  --line-strong: rgb(21 12 41 / 0.3);
+  --field-border: #857599;
+  --ink: #150c29;
+  --ink-muted: #3a2458;
+  --ink-faint: #3a2458;
+  --ink-inverse: #ffffff;
+  --link: #150c29;
+  --tactile: var(--edge);
+  --tactile-alt: var(--edge);
+  --outline: var(--edge);
+  --cta-bg: var(--band-violet);
+  --cta-ink: #ffffff;
+  --focus: #150c29;
+  --c-failure: #ee7fac;
+  --c-waste: #f2a600;
+  --c-detour: #00b894;
+  --c-bloat: #6a4ce2;
+  --c-provider: #008a17;
+  --c-par: #150c29;
+  --s-good-ink: #006c10;
+  --s-warning-ink: #8a5a00;
+  --s-serious-ink: #b5481a;
+  --s-critical-ink: #c42b2c;
+  --s-neutral-ink: #5b4b7a;
+  --dot-color: 21 12 41;
+  color: var(--ink);
+}
+.band--pink { --band-bg: var(--band-pink); }
+.band--yellow { --band-bg: var(--band-yellow); }
+.band--mint { --band-bg: var(--band-mint); }
+.band--orange { --band-bg: var(--band-orange); }
+.band--cream { --band-bg: var(--band-cream); }
+
+/* Violet takes white text; its CTA is yellow. */
+.band--violet {
+  color-scheme: dark;
+  --band-bg: var(--band-violet);
+  --surface: var(--paper);
+  --surface-2: var(--paper-2);
+  --surface-3: #ece2cc;
+  --line: rgb(255 255 255 / 0.3);
+  --line-strong: rgb(255 255 255 / 0.5);
+  --ink: #ffffff;
+  --ink-muted: #ffffff;
+  --ink-faint: #ffffff;
+  --ink-inverse: #150c29;
+  --link: #ffffff;
+  --tactile: var(--edge);
+  --tactile-alt: var(--edge);
+  --outline: var(--edge);
+  --cta-bg: var(--band-yellow);
+  --cta-ink: #150c29;
+  --focus: #ffffff;
+  --dot-color: 255 255 255;
+  color: var(--ink);
+}
+
+/* On violet, paper things (cards, secondary and round buttons) keep ink text. Cards also take
+   paper's focus colour; buttons keep white, since their focus ring sits on the violet. */
+.band--violet .card:not(.screen),
+.band--violet .btn--secondary,
+.band--violet .icon-btn {
+  --ink: #150c29;
+  --ink-muted: #4f4170;
+  --ink-faint: #5f5080;
+  --link: #5b3df5;
+}
+.band--violet .card:not(.screen) {
+  --focus: #5b3df5;
+}
+
+/* The page base as a band: follows the theme. */
+.band--ink {
+  --band-bg: var(--bg);
+}
+
+/* Paper inside any context (cards that read like stickers). */
+.paper {
+  color-scheme: light;
+  --surface: var(--paper);
+  --surface-2: var(--paper-2);
+  --surface-3: #ece2cc;
+  --line: rgb(21 12 41 / 0.16);
+  --line-strong: rgb(21 12 41 / 0.3);
+  --field-border: #857599;
+  --ink: #150c29;
+  --ink-muted: #4f4170;
+  --ink-faint: #5f5080;
+  --ink-inverse: #ffffff;
+  --link: #5b3df5;
+  --focus: #5b3df5;
+  --c-failure: #ee7fac;
+  --c-waste: #f2a600;
+  --c-detour: #00b894;
+  --c-bloat: #6a4ce2;
+  --c-provider: #008a17;
+  --c-par: #150c29;
+  color: var(--ink);
 }
 
 :root {
@@ -138,15 +332,18 @@
   --font-display: "Bricolage Grotesque Variable", "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
   --font-body: "Instrument Sans Variable", "Instrument Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  /* the display face runs condensed and heavy: a poster voice, not a template one */
+  --display-stretch: 78%;
+  --display-weight: 800;
 
   --text-xs: 0.75rem;
   --text-sm: 0.875rem;
   --text-md: 1rem;
   --text-lg: 1.125rem;
   --text-xl: 1.375rem;
-  --text-2xl: clamp(1.6rem, 1.2rem + 1.4vw, 2.2rem);
-  --text-3xl: clamp(2.1rem, 1.4rem + 2.6vw, 3.4rem);
-  --text-hero: clamp(2.6rem, 1.3rem + 5.2vw, 5.6rem);
+  --text-2xl: clamp(1.7rem, 1.2rem + 1.6vw, 2.5rem);
+  --text-3xl: clamp(2.6rem, 1.5rem + 4vw, 5.2rem);
+  --text-hero: clamp(3.2rem, 1rem + 8.4vw, 9.5rem);
 
   /* space (4px grid) */
   --s-1: 0.25rem;
@@ -162,11 +359,11 @@
 
   --radius-sm: 8px;
   --radius-md: 12px;
-  --radius-lg: 20px;
-  --radius-xl: 28px;
+  --radius-lg: 18px;
+  --radius-xl: 26px;
   --radius-pill: 999px;
 
-  --container: 1200px;
+  --container: 1240px;
   --gutter: clamp(1rem, 0.5rem + 2.5vw, 2.5rem);
 
   /* motion */
@@ -176,4 +373,5 @@
   --dur-hero: 900ms;
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 }

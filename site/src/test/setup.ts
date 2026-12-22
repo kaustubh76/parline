@@ -41,3 +41,15 @@ if (!("IntersectionObserver" in window)) {
 if (!("scrollIntoView" in Element.prototype)) {
   Object.defineProperty(Element.prototype, "scrollIntoView", { writable: true, value: () => undefined });
 }
+
+// jsdom has no ResizeObserver, and its canvas logs "not implemented" on getContext: the
+// dot field treats a missing 2D context as "draw nothing", which is what tests want.
+class RO {
+  observe() { return undefined; }
+  unobserve() { return undefined; }
+  disconnect() { return undefined; }
+}
+if (!("ResizeObserver" in window)) {
+  Object.defineProperty(window, "ResizeObserver", { writable: true, value: RO });
+}
+Object.defineProperty(HTMLCanvasElement.prototype, "getContext", { writable: true, value: () => null });

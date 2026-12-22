@@ -57,20 +57,19 @@ export function Button(props: ButtonProps) {
   };
 
   const cls = ["btn", `btn--${variant}`, `btn--${size}`, className].filter(Boolean).join(" ");
+  // The face lifts off a hard shadow on hover and presses into it on click (CSS transforms);
+  // the root only carries the optional magnetic drift, so the two never fight over transform.
   const inner = (
-    <>
+    <span className="btn__face">
       <span className="btn__sheen" aria-hidden="true" />
       {icon && <span className="btn__icon" aria-hidden="true">{icon}</span>}
       <span className="btn__label">{children}</span>
       {iconRight && <span className="btn__icon btn__icon--right" aria-hidden="true">{iconRight}</span>}
-    </>
+    </span>
   );
   const motionProps = {
     className: cls,
     style: pull ? { x, y } : undefined,
-    whileHover: reduced ? undefined : { y: -1 },
-    whileTap: reduced ? undefined : { scale: 0.97 },
-    transition: spring.snappy,
     onPointerMove,
     onPointerLeave,
     "aria-label": props["aria-label"],
@@ -102,10 +101,10 @@ export function Button(props: ButtonProps) {
       data-loading={loading ? "" : undefined}
     >
       {loading ? (
-        <>
+        <span className="btn__face">
           <span className="btn__icon btn__spin" aria-hidden="true"><LoaderCircle size={16} /></span>
           <span className="btn__label">{children}</span>
-        </>
+        </span>
       ) : (
         inner
       )}

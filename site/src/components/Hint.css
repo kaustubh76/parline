@@ -1,0 +1,23 @@
+.hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45em;
+  font-size: var(--text-sm);
+  font-weight: 650;
+  color: var(--ink);
+}
+
+.hint__icon {
+  display: inline-flex;
+  animation: hint-nudge 1.4s var(--ease-in-out) 0.6s 4;
+}
+
+@keyframes hint-nudge {
+  0%,
+  100% {
+    transform: translateX(0) rotate(0);
+  }
+  45% {
+    transform: translateX(7px) rotate(-10deg);
+  }
+}
