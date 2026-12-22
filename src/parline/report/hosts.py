@@ -44,8 +44,9 @@ def _served(runs: list[RunRecord]) -> list[str]:
     for host, rs in groups.items():
         priced = [r for r in rs if cost_of(r) is not None]
         spend = sum(cost_of(r) or 0.0 for r in priced)
-        ok = sum(succeeded(r) for r in priced)
-        rows.append((spend / ok if ok else float("inf"), host, len(rs), ok, spend,
+        ok_priced = sum(succeeded(r) for r in priced)     # spend/success: priced runs only
+        ok = sum(succeeded(r) for r in rs)                 # success rate: every run
+        rows.append((spend / ok_priced if ok_priced else float("inf"), host, len(rs), ok, spend,
                      spend / len(priced) if priced else None))
     rows.sort()
     out = ["served hosts (what your runs actually cost)",

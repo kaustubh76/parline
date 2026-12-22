@@ -116,3 +116,16 @@ def test_runs_without_release_or_cost_are_ignored():
     r = rec()
     r.release = None
     assert w.observe(r) is None
+
+
+def test_scorecard_success_counts_every_run_not_only_priced_ones():
+    """Review finding: successes were counted among priced runs only but divided by all runs,
+    so a host with unpriced runs showed a lower success rate than it had."""
+    feed = PriceFeed(FeedConfig(cache_path=None))
+    runs = [rec(host="H", i=i) for i in range(5)]
+    runs += [rec(host="H", i=10 + i, cost_mid=None, cost_actual=None,
+                 over_par=None, ratio=None) for i in range(5)]
+    row = next(line for line in scorecard(runs, feed, "qwen/qwen3.8-27b").splitlines()
+               if line.strip().startswith("H "))
+    runs_col, success_col = row.split()[1:3]
+    assert (runs_col, success_col) == ("10", "100%"), row
