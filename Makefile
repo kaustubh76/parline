@@ -11,7 +11,7 @@ FROM ?= repo-scout@v1
 TO ?= repo-scout@v3
 DATE := $(shell date +%Y-%m-%d)
 
-.PHONY: setup test unit property integration progress lint typecheck sim offline pilot collect statement hosts evidence clean
+.PHONY: setup test unit property integration progress lint typecheck sim offline preflight pilot collect statement hosts evidence clean
 
 setup:            ## editable install with dev tools
 	$(PY) -m pip install -e ".[dev]"
@@ -44,6 +44,9 @@ sim:              ## detector false-alarm / power table (Appendix B of the spec)
 offline:          ## wiring check: scripted model + fake GitHub, nothing leaves the machine
 	rm -rf out/offline
 	for r in v1 v2 v3; do $(PY) -m agents.repo_scout.run --release $$r --offline --rounds 2 || exit 1; done
+
+preflight:        ## read-only: keys, GitHub token and reachability, model credit, Sentry alerts/dashboard
+	$(PY) tools/preflight.py
 
 pilot:            ## real services, 12 runs per release; environment "pilot", state in out/pilot
 	for r in v1 v2 v3; do SENTRY_ENVIRONMENT=pilot $(PY) -m agents.repo_scout.run --release $$r --rounds 1 --out out/pilot || exit 1; done

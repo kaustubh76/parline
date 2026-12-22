@@ -1,0 +1,204 @@
+"""tools/preflight.py: each check's verdict, and that no secret is ever printed."""
+
+import importlib.util
+import sys
+from pathlib import Path
+
+import httpx
+import pytest
+
+pytestmark = pytest.mark.unit
+_tools = Path(__file__).resolve().parents[2] / "tools"
+sys.path.insert(0, str(_tools))
+_spec = importlib.util.spec_from_file_location("preflight", _tools / "preflight.py")
+pf = importlib.util.module_from_spec(_spec)
+sys.modules["preflight"] = pf
+_spec.loader.exec_module(pf)
+
+TOKEN, LLM_KEY = "ghp_SECRET_TOKEN_VALUE_123", "sk-or-SECRET-KEY-456"
+MAIN, WIRING = "https://main@o1.ingest.sentry.io/1", "https://wiring@o1.ingest.sentry.io/2"
+ENV = {"SENTRY_DSN": MAIN, "SENTRY_DSN_WIRING": WIRING, "SENTRY_ENVIRONMENT": "challenge",
+       "LLM_BASE_URL": "https://openrouter.test/api/v1", "LLM_MODEL": "qwen/qwen3.8-27b",
+       "LLM_PROVIDER": "openrouter", "LLM_API_KEY": LLM_KEY, "GITHUB_TOKEN": TOKEN}
+NOW = "2026-12-22T12:00:00+00:00"
+
+
+def status(rows, check):
+    return next(r.status for r in rows if r.check == check)
+
+
+# ------------------------------------------------------------------------- keys
+def test_keys_all_set_pass_and_show_only_lengths():
+    rows = pf.key_rows(ENV)
+    assert {r.status for r in rows} == {"PASS"}
+    out = pf.render(rows)
+    assert LLM_KEY not in out and MAIN not in out and f"set ({len(LLM_KEY)} chars)" in out
+
+
+@pytest.mark.parametrize("change, check, verdict", [
+    ({"LLM_API_KEY": ""}, "LLM_API_KEY", "FAIL"),
+    ({"SENTRY_DSN": ""}, "SENTRY_DSN", "FAIL"),
+    ({"SENTRY_DSN_WIRING": MAIN}, "SENTRY_DSN_WIRING", "FAIL"),
+    ({"SENTRY_DSN_WIRING": ""}, "SENTRY_DSN_WIRING", "WARN"),
+    ({"SENTRY_ENVIRONMENT": "pilot"}, "SENTRY_ENVIRONMENT", "WARN"),
+])
+def test_key_problems(change, check, verdict):
+    assert status(pf.key_rows(ENV | change), check) == verdict
+
+
+# ----------------------------------------------------------------------- github
+RATE = {"resources": {"core": {"limit": 5000, "remaining": 4990}, "search": {"limit": 30}}}
+
+
+@pytest.mark.parametrize("token_set, code, body, verdict", [
+    (True, 200, RATE, "PASS"),
+    (False, 200, RATE, "FAIL"),                                    # no token at all
+    (True, 401, {}, "FAIL"),                                       # rejected
+    (True, None, {}, "FAIL"),                                      # unreachable
+    (True, 200, {"resources": {"core": {"limit": 60}}}, "FAIL"),   # token ignored: anonymous
+])
+def test_github_auth(token_set, code, body, verdict):
+    assert pf.github_auth_row(token_set, code, body).status == verdict
+
+
+@pytest.mark.parametrize("ok, verdict", [([True] * 10, "PASS"), ([True] * 8 + [False] * 2, "WARN"),
+                                         ([False] * 10, "FAIL")])
+def test_reachability(ok, verdict):
+    assert pf.reachability_row(ok).status == verdict
+
+
+def test_truth_needs_a_version_the_grader_can_match():
+    rows = pf.truth_rows({"a/one": "bun-v1.5.0", "a/two": "nightly", "a/three": None},
+                         {"a/four": True, "a/five": False})
+    got = {r.check: r.status for r in rows}
+    assert got == {"a/one (release)": "PASS", "a/two (release)": "WARN",
+                   "a/three (release)": "WARN", "a/four (issues)": "PASS",
+                   "a/five (issues)": "FAIL"}
+
+
+# ------------------------------------------------------------------------ model
+HOSTS = (200, {"endpoints": [{}] * 24})
+
+
+@pytest.mark.parametrize("key, verdict", [
+    ((200, {"limit_remaining": 4.97, "expires_at": None}), "PASS"),
+    ((200, {"limit_remaining": None}), "PASS"),                      # no limit on the key
+    ((200, {"limit_remaining": 0.40}), "WARN"),                      # under the spec budget
+    ((200, {"limit_remaining": 0.02}), "FAIL"),
+    ((200, {"limit_remaining": 5.0, "expires_at": "2026-12-01T00:00:00Z"}), "FAIL"),
+    ((401, {}), "FAIL"),
+])
+def test_model_key(key, verdict):
+    rows = pf.model_rows("openrouter", "m", key, HOSTS, NOW)
+    assert status(rows, "key") == verdict and status(rows, "m") == "PASS"
+
+
+def test_model_without_hosts_fails_and_other_providers_warn():
+    rows = pf.model_rows("vllm-local", "m", (None, {}), (404, {}), NOW)
+    assert status(rows, "provider") == "WARN" and status(rows, "m") == "FAIL"
+
+
+# ----------------------------------------------------------------------- sentry
+def alert(name, enabled=True, env="challenge"):
+    return {"name": name, "enabled": enabled, "if": [f"environment eq {env}"]}
+
+
+def test_sentry_ready():
+    rows = pf.sentry_rows("o/p", [alert(n) for n in pf.ALERTS], [])
+    assert {r.status for r in rows} == {"PASS"}
+
+
+def test_sentry_problems():
+    rows = pf.sentry_rows("o/p", [alert(pf.ALERTS[0], enabled=False)], None)
+    assert [r.status for r in rows] == ["FAIL", "FAIL", "WARN"]   # disabled, missing, no dashboard
+    rows = pf.sentry_rows("o/p", [alert(n, env="wiring") for n in pf.ALERTS], ["environment []"])
+    assert [r.status for r in rows] == ["WARN", "WARN", "WARN"]
+
+
+def test_local_state():
+    rows = pf.local_rows({"out/pilot/runs.jsonl": {"repo-scout@v1": 0},
+                          "out/runs.jsonl": {"repo-scout@v1": 40, "repo-scout@v2": 0}})
+    assert [r.status for r in rows] == ["PASS", "WARN"] and "40 runs of repo-scout@v1" in rows[1].detail
+
+
+# ------------------------------------------------------------- network layer (mocked)
+def github(drop_probes=0, tag="v1.2.3"):
+    seen, drops = [], {"n": drop_probes}
+
+    def handler(request):
+        seen.append(request)
+        path = request.url.path
+        if path == "/rate_limit":
+            if drops["n"] and len(seen) > 1:          # keep the auth call, drop some probes
+                drops["n"] -= 1
+                raise httpx.ConnectTimeout("no SYN-ACK", request=request)
+            return httpx.Response(200, json=RATE)
+        if path.endswith("/releases/latest"):
+            return httpx.Response(200, json={"tag_name": tag})
+        return httpx.Response(200, json={"full_name": path})
+
+    return httpx.Client(transport=httpx.MockTransport(handler),
+                        headers={"Authorization": f"Bearer {TOKEN}"}), seen
+
+
+def test_github_checks_against_a_mock():
+    client, seen = github(drop_probes=3)
+    rows = pf.github_checks(client, token_set=True)
+    assert status(rows, "token") == "PASS" and status(rows, "reachable") == "WARN"
+    assert "3/10 connections dropped" in next(r.detail for r in rows if r.check == "reachable")
+    releases = [r for r in rows if r.check.endswith("(release)")]
+    assert len(releases) == 9 and {r.status for r in releases} == {"PASS"}
+    assert all(r.headers["authorization"] == f"Bearer {TOKEN}" for r in seen)   # token used...
+    assert TOKEN not in pf.render(rows)                                        # ...never shown
+
+
+def test_model_checks_against_a_mock():
+    def handler(request):
+        if request.url.path.endswith("/key"):
+            return httpx.Response(200, json={"data": {"limit_remaining": 4.97}})
+        return httpx.Response(200, json={"data": {"endpoints": [{}] * 24}})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    rows = pf.model_checks(client, ENV, NOW)
+    assert [r.status for r in rows] == ["PASS", "PASS"] and LLM_KEY not in pf.render(rows)
+
+
+class FakeCli:
+    def __init__(self, fail=False):
+        self.fail = fail
+
+    def json(self, *args):
+        if self.fail:
+            raise pf.CliError("sentry alert exited 10: not authenticated")
+        if args[:3] == ("alert", "issues", "list"):
+            return [{"id": "1", "name": n, "enabled": True, "config": {"frequency": 30},
+                     "triggers": {"conditions": []},
+                     "actionFilters": [{"conditions": [{"type": "tagged_event", "comparison": {
+                         "key": "environment", "match": "eq", "value": "challenge"}}],
+                                        "actions": []}]} for n in pf.ALERTS]
+        if args[:2] == ("dashboard", "list"):
+            return [{"id": "11", "title": "Parline: agent spend quality"}]
+        if args[:2] == ("project", "view"):
+            return [{"id": "7"}]
+        raise AssertionError(args)
+
+    def api(self, path, method="GET", data=None):
+        assert method == "GET"                                   # pre-flight never writes
+        return {"projects": [7], "environment": ["challenge"], "widgets": [{}] * 9}
+
+
+def test_sentry_checks_with_the_existing_helpers():
+    rows = pf.sentry_checks(FakeCli, "o/p")
+    assert [r.status for r in rows] == ["PASS", "PASS", "PASS"]
+
+
+def test_sentry_checks_report_cli_and_project_problems():
+    assert [r.status for r in pf.sentry_checks(lambda: FakeCli(fail=True), "o/p")] == ["FAIL"]
+    assert [r.status for r in pf.sentry_checks(FakeCli, None)] == ["WARN"]
+
+
+def test_exit_code_and_summary():
+    rows = [pf.Row("a", "x", "PASS", ""), pf.Row("a", "y", "WARN", "")]
+    assert pf.exit_code(rows) == 0 and "0 FAIL, 1 WARN, 1 PASS: ready" in pf.render(rows)
+    rows.append(pf.Row("a", "z", "FAIL", ""))
+    assert pf.exit_code(rows) == 1

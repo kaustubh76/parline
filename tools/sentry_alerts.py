@@ -77,14 +77,14 @@ def create_args(project: str, rule: dict[str, Any], action: dict[str, Any],
     return args
 
 
-def _listing(cli: SentryCli, project: str) -> list[dict[str, Any]]:
+def listing(cli: SentryCli, project: str) -> list[dict[str, Any]]:
     listing = cli.json("alert", "issues", "list", project)
     rows = listing.get("data", listing) if isinstance(listing, dict) else listing
     return [r for r in rows if isinstance(r, dict)]
 
 
 def ensure(cli: SentryCli, project: str, env: str, dry_run: bool, to_me: bool = False) -> int:
-    existing = {r["name"]: r for r in _listing(cli, project)}
+    existing = {r["name"]: r for r in listing(cli, project)}
     action = email_user(my_user_id(cli)) if to_me else EMAIL_OWNERS
     for rule in rules(env):
         if rule["name"] in existing:
@@ -136,7 +136,7 @@ def summarize(rule: dict[str, Any]) -> dict[str, Any]:
 
 
 def status(cli: SentryCli, project: str, as_json: bool) -> int:
-    rows = [summarize(r) for r in _listing(cli, project)]
+    rows = [summarize(r) for r in listing(cli, project)]
     if as_json:
         print(json.dumps(rows, indent=1))
         return 0

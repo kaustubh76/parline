@@ -46,7 +46,7 @@ from the spans and the dated price snapshot. The full design is
 ```bash
 python -m venv .venv && . .venv/bin/activate      # Python 3.10+
 make setup                                         # editable install + dev tools
-make test                                          # 1,940 tests, no network
+make test                                          # 1,989 tests, no network
 make offline                                       # demo agent, scripted model + fake GitHub
 python -m parline.report.cli statement --jsonl out/offline/runs.jsonl \
        --from repo-scout@v1 --to repo-scout@v3     # synthetic numbers: wiring check only
@@ -57,6 +57,7 @@ With real services (`cp .env.example .env` and fill in `SENTRY_DSN`, `LLM_API_KE
 
 ```bash
 python tools/sentry_spike.py   # once: verify Sentry stores/queries parline.* (spec §11)
+make preflight                 # read-only check of keys, GitHub, model credit, Sentry: fix every FAIL
 make pilot                     # 12 runs per release; environment "pilot", state in out/pilot
 make collect                   # 40 runs per release; environment "challenge": the write-up's data
 make statement hosts           # add OUT=out/pilot for the pilot's numbers
@@ -132,6 +133,14 @@ copies a run's log, state, statement and host scorecard to `evidence/<TAG>-<date
 
 The agent sends no `sentry-trace` or `baggage` headers to GitHub or the model provider
 (`trace_propagation_targets=[]`). Their requests still appear as `http.client` spans.
+
+A request whose connection never opened is repeated (up to 5 attempts, connect timeout 4 s)
+by both clients. Such a request never reached GitHub or the model provider, so it isn't the
+agent's failure and can't be billed twice. Read timeouts and HTTP errors are never repeated.
+Each repeat is counted on the span (`repo_scout.connect_retries`), and every collection ends
+with `network: N connection retries (GitHub), M (model)` (spec 14.6). This was needed: on
+2026-12-22, 20–30% of connections from the collection machine to `api.github.com` never
+opened.
 
 **End-to-end test in real Sentry without an LLM or GitHub key.** Put a *separate* project's
 DSN in `SENTRY_DSN_WIRING`, then:

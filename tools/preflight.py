@@ -1,0 +1,313 @@
+"""Pre-flight: is everything ready before a pilot or a collection spends money?
+
+    python tools/preflight.py [--project ORG/PROJECT]        # or: make preflight
+
+One table of PASS / WARN / FAIL rows; exit 0 only when nothing FAILs. Checks:
+
+* keys: the variables the runner needs are set (shown as "set (N chars)", never the value);
+  the wiring DSN differs from the main one;
+* GitHub: the token is accepted (5,000 requests/h, 30 searches/min), the API is reachable
+  (10 single-attempt probes of the free ``/rate_limit``; drops are reported as a rate), and
+  every question's repository resolves: release questions to a tag the grader can match;
+* model: the OpenRouter key is valid, unexpired and has credit left; the model has hosts;
+* Sentry (via the authenticated ``sentry`` CLI): both alerts exist, are enabled and are
+  scoped to the environment; the dashboard is filtered to it;
+* local state: whether the pilot's and the collection's run logs already hold runs.
+
+The project defaults to ``SENTRY_PROJECT``, else ``<SENTRY_ORG>/parline``. Nothing here
+changes anything: every call is a read.
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import os
+import re
+from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import httpx
+import sentry_alerts
+import sentry_dashboard
+from sentry_check import CliError, SentryCli
+
+from agents.repo_scout import net
+from agents.repo_scout.grade import tag_forms
+from agents.repo_scout.questions import QUESTIONS
+from agents.repo_scout.run import existing_runs, load_dotenv
+
+ROOT = Path(__file__).resolve().parent.parent
+GITHUB = "https://api.github.com"
+ENVIRONMENT = "challenge"
+PROBES = 10
+BUDGET_USD = 0.75              # spec 8.6: pilot + collection, upper estimate
+REQUIRED = ("SENTRY_DSN", "LLM_BASE_URL", "LLM_MODEL", "LLM_API_KEY")
+
+
+@dataclass(frozen=True)
+class Row:
+    area: str
+    check: str
+    status: str                # PASS / WARN / FAIL
+    detail: str
+
+
+def _set(value: str | None) -> str:
+    return f"set ({len(value)} chars)" if value else "not set"
+
+
+# ========================================================================= pure checks
+def key_rows(env: Mapping[str, str]) -> list[Row]:
+    rows = [Row("keys", k, "PASS" if env.get(k) else "FAIL", _set(env.get(k))) for k in REQUIRED]
+    main, wiring = env.get("SENTRY_DSN", ""), env.get("SENTRY_DSN_WIRING", "")
+    if not wiring:
+        rows.append(Row("keys", "SENTRY_DSN_WIRING", "WARN",
+                        "not set: only the synthetic wiring checks need it"))
+    elif wiring == main:
+        rows.append(Row("keys", "SENTRY_DSN_WIRING", "FAIL",
+                        "equals SENTRY_DSN: synthetic runs must go to a separate project"))
+    else:
+        rows.append(Row("keys", "SENTRY_DSN_WIRING", "PASS", "set, and not the main project"))
+    env_name = env.get("SENTRY_ENVIRONMENT", ENVIRONMENT) or ENVIRONMENT
+    rows.append(Row("keys", "SENTRY_ENVIRONMENT", "PASS" if env_name == ENVIRONMENT else "WARN",
+                    f"{env_name}" + ("" if env_name == ENVIRONMENT else
+                                     f": the collection must run in {ENVIRONMENT} (spec 14)")))
+    return rows
+
+
+def github_auth_row(token_set: bool, status: int | None, body: Mapping[str, Any] | None) -> Row:
+    if not token_set:
+        return Row("github", "token", "FAIL", "GITHUB_TOKEN is not set: anonymous GitHub allows "
+                   "60 requests/h and 10 searches/min, too few for a pilot")
+    if status is None:
+        return Row("github", "token", "FAIL", "could not reach api.github.com to check it")
+    if status == 401:
+        return Row("github", "token", "FAIL", "rejected by GitHub (401): expired or mistyped")
+    res = (body or {}).get("resources") or {}
+    core, search = res.get("core") or {}, res.get("search") or {}
+    if status != 200 or core.get("limit", 0) < 5000:
+        return Row("github", "token", "FAIL", f"not authenticated (HTTP {status}, core limit "
+                   f"{core.get('limit')})")
+    return Row("github", "token", "PASS", f"authenticated: core {core.get('remaining')}/"
+               f"{core.get('limit')} left this hour, search {search.get('limit')}/min")
+
+
+def reachability_row(ok: Sequence[bool]) -> Row:
+    drops = sum(not x for x in ok)
+    detail = f"{drops}/{len(ok)} connections dropped"
+    if drops == len(ok):
+        return Row("github", "reachable", "FAIL", detail + ": api.github.com is unreachable")
+    if drops:
+        return Row("github", "reachable", "WARN", detail + ": the agent repeats unopened "
+                   "connections and counts them (repo_scout.connect_retries)")
+    return Row("github", "reachable", "PASS", detail)
+
+
+def truth_rows(tags: Mapping[str, str | None], exists: Mapping[str, bool]) -> list[Row]:
+    """Release repos: a tag with a version the grader can find. Issue repos: they exist."""
+    rows = []
+    for repo, tag in sorted(tags.items()):
+        if tag and any(re.search(r"\d", f) for f in tag_forms(tag)):
+            rows.append(Row("github", f"{repo} (release)", "PASS", f"latest release {tag}"))
+        else:
+            rows.append(Row("github", f"{repo} (release)", "WARN", f"no usable release tag ({tag!r}): the "
+                            "grader can't grade this question"))
+    for repo, ok in sorted(exists.items()):
+        rows.append(Row("github", f"{repo} (issues)", "PASS" if ok else "FAIL",
+                        "exists" if ok else "not found: fix the question set"))
+    return rows
+
+
+def model_rows(provider: str, model: str, key: tuple[int | None, Mapping[str, Any]],
+               endpoints: tuple[int | None, Mapping[str, Any]], now_iso: str) -> list[Row]:
+    rows = []
+    if provider != "openrouter":
+        rows.append(Row("model", "provider", "WARN", f"{provider or 'unset'}: billed cost and "
+                        "serving host come from OpenRouter (spec 8.2) and may be missing"))
+    status, data = key
+    if status == 200:
+        remaining, expires = data.get("limit_remaining"), data.get("expires_at")
+        if expires and str(expires) < now_iso:
+            rows.append(Row("model", "key", "FAIL", f"expired at {expires}"))
+        elif isinstance(remaining, (int, float)) and remaining < 0.10:
+            rows.append(Row("model", "key", "FAIL", f"${remaining:.2f} left on the key"))
+        elif isinstance(remaining, (int, float)) and remaining < BUDGET_USD:
+            rows.append(Row("model", "key", "WARN", f"${remaining:.2f} left; the pilot and "
+                            f"collection may need up to ${BUDGET_USD:.2f} (spec 8.6)"))
+        else:
+            left = "no limit" if remaining is None else f"${remaining:.2f} left"
+            rows.append(Row("model", "key", "PASS", f"valid, {left}"))
+    elif status in (401, 403):
+        rows.append(Row("model", "key", "FAIL", f"rejected ({status})"))
+    elif provider == "openrouter":
+        rows.append(Row("model", "key", "FAIL", f"could not check (HTTP {status})"))
+    status, data = endpoints
+    hosts = len(data.get("endpoints") or []) if status == 200 else 0
+    rows.append(Row("model", model, "PASS" if hosts else "FAIL",
+                    f"{hosts} hosts serve it" if hosts else f"not available (HTTP {status})"))
+    return rows
+
+
+ALERTS = ("Parline: Spend Regression", "Parline: blind spend burst")
+
+
+def sentry_rows(project: str, alerts: Sequence[Mapping[str, Any]],
+                dashboard_problems: list[str] | None) -> list[Row]:
+    """``alerts``: ``sentry_alerts.summarize`` rows. ``dashboard_problems``: None when the
+    dashboard does not exist, else ``sentry_dashboard.problems_in`` for the environment."""
+    rows = []
+    by_name = {a.get("name"): a for a in alerts}
+    for name in ALERTS:
+        a = by_name.get(name)
+        if a is None:
+            rows.append(Row("sentry", name, "FAIL", f"missing in {project}: run "
+                            "tools/sentry_alerts.py"))
+        elif not a.get("enabled"):
+            rows.append(Row("sentry", name, "FAIL", "disabled"))
+        elif f"environment eq {ENVIRONMENT}" not in (a.get("if") or []):
+            rows.append(Row("sentry", name, "WARN", f"not scoped to environment {ENVIRONMENT}"))
+        else:
+            rows.append(Row("sentry", name, "PASS", f"enabled, environment {ENVIRONMENT}"))
+    if dashboard_problems is None:
+        rows.append(Row("sentry", "dashboard", "WARN", "missing: run tools/sentry_dashboard.py "
+                        "create (needed for the screenshots, not for the runs)"))
+    else:
+        rows.append(Row("sentry", "dashboard", "WARN" if dashboard_problems else "PASS",
+                        "; ".join(dashboard_problems) or
+                        f"9 widgets, environment {ENVIRONMENT}"))
+    return rows
+
+
+def local_rows(logs: Mapping[str, Mapping[str, int]]) -> list[Row]:
+    """``logs``: run log path → runs per release already in it."""
+    rows = []
+    for path, counts in logs.items():
+        held = {r: n for r, n in counts.items() if n}
+        if held:
+            rows.append(Row("local", path, "WARN", "already holds " + ", ".join(
+                f"{n} runs of {r}" for r, n in held.items()) + ": the runner refuses those "
+                "releases unless --append"))
+        else:
+            rows.append(Row("local", path, "PASS", "empty: starts clean"))
+    return rows
+
+
+def render(rows: Sequence[Row]) -> str:
+    out = ["PARLINE PRE-FLIGHT  (keys are shown as \"set (N chars)\", never their values)", ""]
+    out += [f"  {r.status:<4}  {r.area:<6}  {r.check:<34}  {r.detail}" for r in rows]
+    n = {s: sum(r.status == s for r in rows) for s in ("FAIL", "WARN", "PASS")}
+    verdict = ("ready" if not n["FAIL"] else "fix every FAIL before spending money")
+    out += ["", f"{n['FAIL']} FAIL, {n['WARN']} WARN, {n['PASS']} PASS: {verdict}"]
+    return "\n".join(out)
+
+
+def exit_code(rows: Sequence[Row]) -> int:
+    return 1 if any(r.status == "FAIL" for r in rows) else 0
+
+
+# ============================================================================== I/O
+def _get(client: httpx.Client, url: str, attempts: int = net.CONNECT_ATTEMPTS
+         ) -> tuple[int | None, dict[str, Any]]:
+    try:
+        r, _ = net.send(lambda: client.get(url), attempts=attempts)
+    except httpx.HTTPError:
+        return None, {}
+    try:
+        body = r.json()
+    except ValueError:
+        body = {}
+    return r.status_code, body if isinstance(body, dict) else {}
+
+
+def github_checks(client: httpx.Client, token_set: bool) -> list[Row]:
+    releases = sorted({q.expect_repo for q in QUESTIONS if q.task == "release_lookup"})
+    issues = sorted({q.expect_repo for q in QUESTIONS if q.task != "release_lookup"})
+    with ThreadPoolExecutor(max_workers=PROBES) as pool:     # independent requests
+        auth = pool.submit(_get, client, f"{GITHUB}/rate_limit")
+        probes = [pool.submit(_get, client, f"{GITHUB}/rate_limit", 1) for _ in range(PROBES)]
+        tags = {r: pool.submit(_get, client, f"{GITHUB}/repos/{r}/releases/latest")
+                for r in releases}
+        found = {r: pool.submit(_get, client, f"{GITHUB}/repos/{r}") for r in issues}
+        status, body = auth.result()
+        rows = [github_auth_row(token_set, status, body),
+                reachability_row([p.result()[0] is not None for p in probes])]
+        truth = {r: (f.result()[1].get("tag_name") if f.result()[0] == 200 else None)
+                 for r, f in tags.items()}
+        rows += truth_rows(truth, {r: f.result()[0] == 200 for r, f in found.items()})
+    return rows
+
+
+def model_checks(client: httpx.Client, env: Mapping[str, str], now_iso: str) -> list[Row]:
+    base, model = env.get("LLM_BASE_URL", "").rstrip("/"), env.get("LLM_MODEL", "")
+    provider = env.get("LLM_PROVIDER", "")
+    if not base or not model:
+        return [Row("model", "endpoint", "FAIL", "LLM_BASE_URL and LLM_MODEL must be set")]
+    key = (_get(client, f"{base}/key") if provider == "openrouter" and env.get("LLM_API_KEY")
+           else (None, {}))
+    status, body = _get(client, f"{base}/models/{model}/endpoints")
+    return model_rows(provider, model, (key[0], key[1].get("data") or {}),
+                      (status, body.get("data") or {}), now_iso)
+
+
+def sentry_checks(cli_factory: Callable[[], SentryCli], project: str | None) -> list[Row]:
+    if not project:
+        return [Row("sentry", "project", "WARN", "pass --project ORG/PROJECT (or set "
+                    "SENTRY_PROJECT / SENTRY_ORG) to check the alerts and the dashboard")]
+    try:
+        cli = cli_factory()
+        alerts = [sentry_alerts.summarize(r) for r in sentry_alerts.listing(cli, project)]
+        found = sentry_dashboard.find(cli, project, sentry_dashboard.TITLE)
+        problems = (None if found is None else
+                    sentry_dashboard.verify(cli, project, str(found.get("id")), ENVIRONMENT))
+    except CliError as exc:
+        return [Row("sentry", "cli", "FAIL", f"{exc}"[:160])]
+    return sentry_rows(project, alerts, problems)
+
+
+def local_checks(root: Path) -> list[Row]:
+    logs = {"out/pilot/runs.jsonl": root / "out" / "pilot" / "runs.jsonl",
+            "out/runs.jsonl": root / "out" / "runs.jsonl"}
+    releases = [f"repo-scout@v{i}" for i in (1, 2, 3)]
+    return local_rows({name: {r: existing_runs(p, r) for r in releases}
+                       for name, p in logs.items()})
+
+
+def run(project: str | None, env: Mapping[str, str], now_iso: str) -> list[Row]:
+    token = env.get("GITHUB_TOKEN", "")
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "parline-preflight",
+               "X-GitHub-Api-Version": "2022-11-28"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    llm_headers = {"Authorization": f"Bearer {env['LLM_API_KEY']}"} if env.get("LLM_API_KEY") else {}
+    timeout = httpx.Timeout(15.0, connect=4.0)
+    with httpx.Client(headers=headers, timeout=timeout, follow_redirects=True) as gh, \
+            httpx.Client(headers=llm_headers, timeout=timeout) as llm, \
+            ThreadPoolExecutor(max_workers=3) as pool:          # the three areas are independent
+        gh_rows = pool.submit(github_checks, gh, bool(token))
+        model = pool.submit(model_checks, llm, env, now_iso)
+        sentry = pool.submit(sentry_checks, SentryCli, project)
+        return (key_rows(env) + gh_rows.result() + model.result() + sentry.result()
+                + local_checks(ROOT))
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    p.add_argument("--project", help="Sentry org/project (default SENTRY_PROJECT, else "
+                   "<SENTRY_ORG>/parline)")
+    args = p.parse_args(argv)
+    load_dotenv(ROOT / ".env")
+    env = dict(os.environ)
+    project = args.project or env.get("SENTRY_PROJECT") or (
+        f"{env['SENTRY_ORG']}/parline" if env.get("SENTRY_ORG") else None)
+    now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
+    rows = run(project, env, now_iso)
+    print(render(rows))
+    return exit_code(rows)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
