@@ -46,7 +46,7 @@ from the spans and the dated price snapshot. The full design is
 ```bash
 python -m venv .venv && . .venv/bin/activate      # Python 3.10+
 make setup                                         # editable install + dev tools
-make test                                          # 1,922 tests, no network
+make test                                          # 1,940 tests, no network
 make offline                                       # demo agent, scripted model + fake GitHub
 python -m parline.report.cli statement --jsonl out/offline/runs.jsonl \
        --from repo-scout@v1 --to repo-scout@v3     # synthetic numbers: wiring check only
@@ -57,9 +57,10 @@ With real services (`cp .env.example .env` and fill in `SENTRY_DSN`, `LLM_API_KE
 
 ```bash
 python tools/sentry_spike.py   # once: verify Sentry stores/queries parline.* (spec §11)
-make pilot                     # 12 runs per release
-make collect                   # 40 runs per release: the data for the write-up
-make statement hosts
+make pilot                     # 12 runs per release; environment "pilot", state in out/pilot
+make collect                   # 40 runs per release; environment "challenge": the write-up's data
+make statement hosts           # add OUT=out/pilot for the pilot's numbers
+make evidence TAG=collection   # run log, state and reports → evidence/collection-<date>/
 ```
 
 ## What lands in Sentry
@@ -143,6 +144,19 @@ python tools/sentry_check.py --project ORG/parline-wiring --env wiring --log out
 These are scripted runs sent through the real hook, and they fire all three issue kinds. The
 runner refuses `--send` if the wiring DSN is the main one, so synthetic data never reaches the
 evidence project. Last result: 35/35 checks pass (160 runs).
+
+**The real model before a GitHub token exists.** `--fake-github` runs the live model client
+(real tool calls, billed cost, serving host) against the same fake GitHub. It goes to the
+wiring project as environment `wiring-llm`, under the same guard:
+
+```bash
+for r in v3 v1 v2; do python -m agents.repo_scout.run --release $r --fake-github --rounds 1; done
+python tools/sentry_check.py --project ORG/parline-wiring --env wiring-llm --log out/wiring-llm/runs.jsonl
+```
+
+Last result: 30/30 checks pass for 36 runs. Sentry kept the billed cost Parline wrote into
+`gen_ai.cost.total_tokens` on all 100 billed model spans, for a model Sentry prices itself
+(spec Appendix C question 2). The GitHub side is synthetic, so none of its numbers are quoted.
 
 ## Configuration
 

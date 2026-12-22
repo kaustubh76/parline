@@ -35,3 +35,11 @@ which is why Parline writes the provider's bill into that field when there is on
 Sentry *keeps* an app-written billed cost on a model it prices (Appendix C question 2) is
 recorded by `tools/sentry_check.py` as the "cost observation" on the pilot's real, billed
 runs.
+
+Answered 2026-12-22 (Appendix C question 2; `evidence/sentry-check-wiring-llm-2026-12-22.md`):
+**Sentry keeps the billed cost.** 36 runs of the real model (OpenRouter bills on every call)
+went through the hook into the wiring project. On all 100 billed model spans, Sentry's
+`sum(gen_ai.cost.total_tokens)` equals the provider's bill to the last digit, per release.
+So with the default `billed_only`, Sentry's own cost panels show what was actually billed,
+and Parline's market view stays in `parline.*`.
+
