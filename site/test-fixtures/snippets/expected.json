@@ -1,0 +1,48 @@
+{
+ "defaults": {
+  "write_cost": "billed_only",
+  "over_par_issue_ratio": 2,
+  "blind_spend_issues": true,
+  "evidence": {},
+  "release": "my-agent@1.0.0",
+  "environment": "production",
+  "agent": "my-agent",
+  "tasks": [
+   "default"
+  ],
+  "label": "with sentry_sdk.start_span(name=\"invoke_agent my-agent\", attributes={\n        \"sentry.op\": \"gen_ai.invoke_agent\",\n        \"gen_ai.agent.name\": \"my-agent\",\n        \"parline.task\": \"default\"}):\n    ...  # model calls (gen_ai.chat) and tool calls (gen_ai.execute_tool) run in here"
+ },
+ "market_local": {
+  "write_cost": "market",
+  "over_par_issue_ratio": 3,
+  "blind_spend_issues": true,
+  "evidence": {
+   "repo-scout": [
+    "get_latest_release",
+    "search_issues"
+   ]
+  },
+  "release": "repo-scout@1.4.0",
+  "environment": "production",
+  "agent": "repo-scout",
+  "tasks": [
+   "release_lookup",
+   "issue_search"
+  ],
+  "label": "with sentry_sdk.start_span(name=\"invoke_agent repo-scout\", attributes={\n        \"sentry.op\": \"gen_ai.invoke_agent\",\n        \"gen_ai.agent.name\": \"repo-scout\",\n        \"parline.task\": \"release_lookup\"}):\n    ...  # model calls (gen_ai.chat) and tool calls (gen_ai.execute_tool) run in here"
+ },
+ "quiet": {
+  "write_cost": "never",
+  "over_par_issue_ratio": 1.5,
+  "blind_spend_issues": false,
+  "evidence": {},
+  "release": "support-bot@2.0.0-rc.1",
+  "environment": "staging",
+  "agent": "support.bot",
+  "tasks": [
+   "triage",
+   "refund.lookup"
+  ],
+  "label": "with sentry_sdk.start_span(name=\"invoke_agent support.bot\", attributes={\n        \"sentry.op\": \"gen_ai.invoke_agent\",\n        \"gen_ai.agent.name\": \"support.bot\",\n        \"parline.task\": \"triage\"}):\n    ...  # model calls (gen_ai.chat) and tool calls (gen_ai.execute_tool) run in here"
+ }
+}
