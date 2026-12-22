@@ -540,3 +540,7 @@
   transform: translate(var(--hard), var(--hard));
   box-shadow: 0 0 0 0 var(--tactile);
 }
+.ob-card.is-on svg {
+  color: #150c29;
+  opacity: 1;
+}

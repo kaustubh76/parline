@@ -80,3 +80,18 @@
   position: relative;
   white-space: nowrap;
 }
+
+/* v2, tactile: an outlined track, and the chosen option is a yellow pill with an ink edge
+   (ink on yellow 13:1), the same language as buttons, tiles and the write_cost switches. */
+.seg {
+  border: 2px solid var(--outline);
+}
+.seg .seg__pill,
+[data-theme="dark"] .seg .seg__pill,
+:root:not([data-theme]) .seg .seg__pill {
+  background: var(--band-yellow);
+  box-shadow: inset 0 0 0 2px var(--edge);
+}
+.seg .seg__opt.is-on {
+  color: #150c29;
+}
