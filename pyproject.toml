@@ -4,6 +4,8 @@ version = "0.0.1"
 description = "Par and shortfall accounting for AI agent runs in Sentry"
 readme = "README.md"
 requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
 dependencies = ["sentry-sdk>=3.1,<4", "httpx>=0.25,<1"]
 
 [project.optional-dependencies]
@@ -13,12 +15,16 @@ dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.10"]
 parline = "parline.report.cli:main"
 
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=77"]   # SPDX license string (PEP 639)
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 where = ["src", "."]
 include = ["parline*", "agents*"]
+# Only directories with an __init__.py are packages. The pyproject default (namespace
+# packages) treats any matching directory as one, which shipped a stray `parline-skeleton/`
+# checkout inside the wheel.
+namespaces = false
 
 [tool.setuptools.package-data]
 parline = ["data/snapshot.json", "py.typed"]

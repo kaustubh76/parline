@@ -11,3 +11,5 @@ evidence/*
 *.zip
 .DS_Store
 prototype/**/__pycache__/
+# the original skeleton zip, extracted: reference copy, never committed
+parline-skeleton/

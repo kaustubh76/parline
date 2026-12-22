@@ -236,3 +236,7 @@ Built for the DEV × Sentry Agent Tracing Challenge (Dec 2026). It reuses ideas 
 from the author's earlier prototype in `prototype/` (Pathprint path fingerprints and a first
 Parline hook). Price data: OpenRouter's public models and endpoints API (snapshot of
 2026-12-20T11:06:43Z in `src/parline/data/snapshot.json`). Built on the Sentry Python SDK.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).
