@@ -2,9 +2,11 @@ import { ArrowRight, Code, Menu, X } from "lucide-react";
 import { AnimatePresence, m, useScroll, useSpring } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "../components/Button";
+import { CommandPalette } from "../components/CommandPalette";
 import { Logo } from "../components/Logo";
 import { ThemeToggle } from "../components/ThemeToggle";
 import { REPO_URL, START_URL } from "../config";
+import type { Command } from "../lib/commands";
 import { spring } from "../lib/motion";
 import { MotionToggle } from "../motion/MotionPause";
 import "./Nav.css";
@@ -46,7 +48,7 @@ function useActiveSection(ids: string[], ready: boolean): string | null {
   return active;
 }
 
-export function Nav({ links, home = "#top", ready = true }: { links: NavLink[]; home?: string; ready?: boolean }) {
+export function Nav({ links, home = "#top", ready = true, commands }: { links: NavLink[]; home?: string; ready?: boolean; commands?: Command[] }) {
   const [scrolled, setScrolled] = useState(false);
   const [open, setOpen] = useState(false);
   const ids = useMemo(() => links.map((l) => l.id), [links]);
@@ -89,6 +91,7 @@ export function Nav({ links, home = "#top", ready = true }: { links: NavLink[]; 
           {REPO_URL && (
             <Button href={REPO_URL} external variant="ghost" size="sm" icon={<Code size={16} />}>Source</Button>
           )}
+          {commands && <CommandPalette commands={commands} />}
           <MotionToggle className="nav__motion" />
           <ThemeToggle />
           <Button href={START_URL} variant="primary" size="sm" iconRight={<ArrowRight size={15} />} className="nav__cta">

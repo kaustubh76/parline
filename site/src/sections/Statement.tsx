@@ -1,6 +1,6 @@
 import { Ban, Check, CircleDashed, FastForward, LoaderCircle, Play, RotateCcw, Rocket, X } from "lucide-react";
 import { m, useReducedMotion } from "motion/react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import { Button } from "../components/Button";
 import { CopyButton } from "../components/CopyButton";
 import { Hint } from "../components/Hint";
@@ -8,6 +8,7 @@ import { Section } from "../components/Section";
 import { Segmented } from "../components/Segmented";
 import { SourceBadge } from "../components/SourceBadge";
 import { Toggle } from "../components/Toggle";
+import { COMMAND_EVENT } from "../lib/commands";
 import { DEMO } from "../lib/data";
 import "./Statement.css";
 
@@ -96,6 +97,17 @@ export function Statement() {
     setShown(0);
     setPhase("idle");
   };
+
+  // "Run the CI gate" from the command palette: come into view and press play.
+  const onCommand = useEffectEvent((e: Event) => {
+    if ((e as CustomEvent<string>).detail !== "run-ci") return;
+    document.getElementById("statement")?.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
+    run();
+  });
+  useEffect(() => {
+    window.addEventListener(COMMAND_EVENT, onCommand);
+    return () => window.removeEventListener(COMMAND_EVENT, onCommand);
+  }, []);
   const choose = (v: string) => {
     setKey(v);
     reset();

@@ -1,22 +1,17 @@
 import { Moon, Sun } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
-import { useState } from "react";
 import { spring } from "../lib/motion";
 import { applyTheme, type Theme } from "../lib/theme";
+import { useTheme } from "../lib/useTheme";
 
 export function ThemeToggle() {
-  const [theme, setTheme] = useState<Theme>(() =>
-    document.documentElement.dataset.theme === "light" ? "light" : "dark",
-  );
+  const theme = useTheme(); // the page's theme: the command palette can change it too
   const next: Theme = theme === "dark" ? "light" : "dark";
   return (
     <button
       type="button"
       className="icon-btn"
-      onClick={() => {
-        applyTheme(next);
-        setTheme(next);
-      }}
+      onClick={() => applyTheme(next)}
       aria-label={`Switch to ${next} theme`}
       title={`Switch to ${next} theme`}
     >

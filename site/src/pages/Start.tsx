@@ -1,10 +1,12 @@
-import { ArrowLeft, ArrowRight, Check, RotateCcw } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Home, ListOrdered, RotateCcw } from "lucide-react";
 import { AnimatePresence, m } from "motion/react";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button } from "../components/Button";
+import { CommandPalette, useSettingsCommands } from "../components/CommandPalette";
 import { Logo } from "../components/Logo";
 import { ThemeToggle } from "../components/ThemeToggle";
 import { useToast } from "../components/Toast";
+import type { Command } from "../lib/commands";
 import { spring } from "../lib/motion";
 import {
   allowedIndex, blockers, DEFAULT_STATE, firstBlocked, isOnboardState, STEPS, STORAGE_KEY, STORAGE_VERSION, stepIndex,
@@ -107,12 +109,25 @@ export function Start() {
 
   const update = useCallback((patch: Partial<OnboardState>) => setState((s) => ({ ...s, ...patch })), []);
   const setSetup = useCallback((patch: Partial<SetupInput>) => setState((s) => ({ ...s, setup: { ...s.setup, ...patch } })), []);
-  const reset = () => {
+  const reset = useCallback(() => {
     clearState(STORAGE_KEY);
     setState(DEFAULT_STATE);
     window.location.hash = STEPS[0].id;
     toast.show("Started over");
-  };
+  }, [toast]);
+
+  // The ⌘K palette here: every step (through go(), so locked ones say what to finish first),
+  // back to the overview, start over, and the shared settings.
+  const settings = useSettingsCommands();
+  const commands = useMemo<Command[]>(() => [
+    ...STEPS.map((s, i) => ({
+      id: `step-${s.id}`, group: "Go to", label: `Step ${i + 1}: ${s.title}`, hint: i === index ? "you are here" : undefined,
+      keywords: ["step", s.id], icon: ListOrdered, run: () => go(i),
+    })),
+    { id: "overview", group: "Go to", label: "Back to the overview", hint: "/", keywords: ["home", "landing"], icon: Home, run: () => window.location.assign("/") },
+    { id: "reset", group: "Do", label: "Start over", keywords: ["reset", "clear", "restart"], icon: RotateCcw, run: reset },
+    ...settings,
+  ], [index, go, reset, settings]);
 
   const View = VIEWS[step.id];
   const progress = index / (STEPS.length - 1);
@@ -128,6 +143,7 @@ export function Start() {
           <a href="/" className="nav__brand" aria-label="Parline, home"><Logo size={28} /></a>
           <span className="ob-top__title">Get started</span>
           <div className="ob-top__actions">
+            <CommandPalette commands={commands} placeholder="Jump to a step, start over, switch the theme…" />
             <ThemeToggle />
             <Button href="/" variant="ghost" size="sm" icon={<ArrowLeft size={15} />}>Overview</Button>
           </div>

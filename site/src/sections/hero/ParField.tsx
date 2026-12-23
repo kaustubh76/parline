@@ -10,7 +10,7 @@ import { evaluateField, FIELD, RUN_KIND_LABEL, summarize, toPlayState, type Fiel
 import { COMPONENTS, type Step } from "../../lib/ledger";
 import { money, type Component } from "../../lib/money";
 import { spring } from "../../lib/motion";
-import { encodeState } from "../../lib/shareState";
+import { sendToPlayground } from "../../lib/runLink";
 import { useMedia } from "../../lib/useMedia";
 import "./ParField.css";
 
@@ -255,11 +255,7 @@ export function ParField() {
 
   const openInPlayground = (row: FieldRow) => {
     const state = toPlayState(row.run, par);
-    if (!state) return;
-    const hash = `#run=${encodeState(state)}`;
-    // An unchanged hash fires no hashchange: announce it ourselves so the playground reloads.
-    if (window.location.hash === hash) window.dispatchEvent(new HashChangeEvent("hashchange"));
-    else window.location.hash = hash;
+    if (state) sendToPlayground(state);
   };
 
   // The positive causes' share of the excess, for the stacked strip; negatives listed apart.

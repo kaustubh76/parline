@@ -126,6 +126,12 @@ svg {
   color: var(--ink);
 }
 
+/* A palette jump focuses the section's heading (tabindex=-1): the scroll is the cue, not a ring. */
+h1[tabindex="-1"]:focus,
+h2[tabindex="-1"]:focus {
+  outline: none;
+}
+
 .sr-only {
   position: absolute;
   width: 1px;
