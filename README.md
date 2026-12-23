@@ -44,7 +44,7 @@ from the spans and the dated price snapshot. The full design is
 ## Quick start
 
 ```bash
-python -m venv .venv && . .venv/bin/activate      # Python 3.10+
+python3 -m venv .venv && . .venv/bin/activate     # Python 3.10+
 make setup                                         # editable install + dev tools
 make test                                          # 2,503 tests, no network
 make offline                                       # demo agent, scripted model + fake GitHub
@@ -249,7 +249,7 @@ and the release statement come from scripted runs and say so ("scripted demo · 
 ```
 make site-data                                              # after make offline
 make site-data RUNS=evidence/collection-<date>/runs.jsonl   # statement from real runs
-make site                                                   # npm ci, typecheck, lint, tests, build
+make site                                                   # npm ci, typecheck, lint, tests, build (Node 22.22+ or 24.15+; CI uses 24)
 cd site && npm run dev                                      # http://localhost:5173
 ```
 
