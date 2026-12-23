@@ -46,7 +46,7 @@ from the spans and the dated price snapshot. The full design is
 ```bash
 python -m venv .venv && . .venv/bin/activate      # Python 3.10+
 make setup                                         # editable install + dev tools
-make test                                          # 2,476 tests, no network
+make test                                          # 2,499 tests, no network
 make offline                                       # demo agent, scripted model + fake GitHub
 python -m parline.report.cli statement --jsonl out/offline/runs.jsonl \
        --from repo-scout@v1 --to repo-scout@v3     # synthetic numbers: wiring check only
@@ -62,6 +62,7 @@ make pilot                     # 12 runs per release; environment "pilot", state
 make collect                   # 40 runs per release; environment "challenge": the write-up's data
 make statement hosts           # add OUT=out/pilot for the pilot's numbers
 make evidence TAG=collection   # run log, state and reports → evidence/collection-<date>/
+make numbers DIR=evidence/collection-<date>   # every number the post needs, its source, the story check
 ```
 
 ## What lands in Sentry

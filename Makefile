@@ -19,7 +19,7 @@ DATE := $(shell date +%Y-%m-%d)
 # folder would inherit the first one's par and regression baseline and mix the two logs.
 fresh = @test ! -e $(1)/runs.jsonl || { echo "$(1)/runs.jsonl already holds runs: par and regression state would carry over. Use a fresh folder, e.g. $(2)"; exit 1; }
 
-.PHONY: setup test unit property integration progress lint typecheck sim offline preflight pilot collect statement hosts evidence site-data site clean
+.PHONY: setup test unit property integration progress lint typecheck sim offline preflight pilot collect statement hosts evidence numbers site-data site clean
 
 setup:            ## editable install with dev tools
 	$(PY) -m pip install -e ".[dev]"
@@ -79,6 +79,10 @@ evidence:         ## copy a run's state and reports to evidence/<TAG>-<date>/ (s
 	  > $(EVIDENCE)/$(TAG)-$(DATE)/statement.txt
 	$(PY) -m parline.report.cli hosts --jsonl $(OUT)/runs.jsonl > $(EVIDENCE)/$(TAG)-$(DATE)/hosts.txt
 	@echo "evidence written: $(EVIDENCE)/$(TAG)-$(DATE)/"; ls $(EVIDENCE)/$(TAG)-$(DATE)
+
+numbers:          ## post numbers + story check: DIR=evidence/collection-<date> (ENV=pilot previews a pilot)
+	@test -n "$(DIR)" || { echo "pass DIR=<folder with runs.jsonl>, e.g. DIR=$(EVIDENCE)/collection-$(DATE)"; exit 1; }
+	$(PY) tools/post_numbers.py --evidence $(DIR) $(if $(ENV),--env $(ENV) --preview)
 
 site-data:        ## regenerate site/src/data from the Python code; RUNS=evidence/<dir>/runs.jsonl for real numbers
 	PYTHONPATH=src:. $(PY) tools/site_data.py $(if $(RUNS),--runs $(RUNS))

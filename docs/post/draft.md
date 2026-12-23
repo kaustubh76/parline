@@ -12,6 +12,13 @@ Fill them from the 120-run collection (environment "challenge") ONLY: never from
 offline, wiring or wiring-llm runs (spec 14.4, 18). Then search this file for "⟦" until
 there are none left.
 
+`make numbers DIR=evidence/collection-<date>` writes post-numbers.md into that folder: every
+data placeholder's value with its source, the title the data supports (criteria below) with
+the counts behind it, the spec 15.3 fallbacks that apply, and the most expensive broken runs
+for "What went wrong". It fails on any environment but "challenge", on mixed or live price
+dates, and when statement.txt no longer matches the run log. On the pilot,
+`make numbers DIR=out/pilot-2 ENV=pilot` previews the story (never quote it).
+
 Title (spec 15.1), pick the one the collection supports:
   A. "My agent's v2 looked cheaper. Sentry, with Parline, showed each success cost more."
      Use if v2's README shortcut shows up and the statement's v1 → v2 change in spend per

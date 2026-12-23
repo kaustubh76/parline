@@ -24,7 +24,9 @@ S=~/.local/bin/sentry            # the authenticated Sentry CLI
 
 ## 2. A broken run's trace, the costly span selected
 
-- **Find it:** the most expensive broken run and the span that carried its excess.
+- **Find it:** the most expensive broken run and the span that carried its excess. The
+  "Leads" section of `evidence/collection-<date>/post-numbers.md` (`make numbers`) lists the
+  top three with their `sentry trace view … -w` commands; or:
   ```bash
   jq -r 'select(.path_verdict=="broken") | [.cost_actual, .release, .trace_id, .top_span] | @tsv' "$LOG" | sort -rn | head -3
   $S trace view acr-rm/parline/<trace_id> -w
