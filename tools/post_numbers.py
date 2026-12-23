@@ -74,7 +74,6 @@ TITLES = {
     "C": "What should this agent run have cost? Par and shortfall for Sentry Agent Tracing",
 }
 BY_HAND = [
-    ("⟦repo⟧, ⟦https://github.com/…⟧", "the public repository URL"),
     ("⟦screenshot 1⟧ … ⟦screenshot 8⟧", "docs/post/screenshots.md says where and what"),
     ("⟦link; must play when logged out⟧", "the video link"),
     ("⟦one paragraph: the real failure …⟧", "write it from the leads below"),

@@ -70,7 +70,7 @@ invoke_agent repo-scout          gen_ai.invoke_agent    one per run
 ```
 
 Parline adds `parline.*` attributes to those spans. Six of them carry the story (the full
-list is in the [README](https://github.com/⟦repo⟧#what-lands-in-sentry)):
+list is in the [README](https://github.com/kaustubh76/parline#what-lands-in-sentry)):
 
 | Attribute | On | What it says |
 |---|---|---|
@@ -155,8 +155,8 @@ say so and show the interval instead.⟧
 ## Demo
 
 - Video (90 seconds): ⟦link; must play when logged out⟧
-- Repository: ⟦https://github.com/…⟧ (MIT). `make test` runs ⟦1,940⟧ tests with no network;
-  `make offline` runs the whole pipeline with a scripted model and a fake GitHub.
+- Repository: https://github.com/kaustubh76/parline (MIT). `make test` runs ⟦1,940⟧ tests with
+  no network; `make offline` runs the whole pipeline with a scripted model and a fake GitHub.
 
 ## Bonus
 
