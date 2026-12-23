@@ -3,7 +3,9 @@
  *
  * Ranking, best first: the label starts with the query; a word in the label starts with it;
  * the label contains it; a keyword matches it; the query's letters appear in order in the
- * label (a subsequence, with tighter runs scoring higher). Ties keep the commands' order.
+ * label (a subsequence, with tighter runs scoring higher). Ties go to the label where the match
+ * comes earlier ("ci gate" is word 3 of "Run the CI gate" but word 4 of "Release statement and
+ * CI gate", so the action wins), then to the commands' order.
  */
 import type { LucideIcon } from "lucide-react";
 
@@ -30,15 +32,22 @@ export interface Ranked {
 const range = (from: number, n: number) => Array.from({ length: n }, (_, i) => from + i);
 const isWordStart = (s: string, i: number) => i === 0 || !/[a-z0-9]/i.test(s[i - 1] ?? "");
 
-function score(label: string, keywords: readonly string[], q: string): { score: number; hits: number[] } | null {
+interface Match {
+  score: number;
+  hits: number[];
+  /** Where in the label the match starts; the tie-break. A keyword-only match counts as 0. */
+  at: number;
+}
+
+function score(label: string, keywords: readonly string[], q: string): Match | null {
   const l = label.toLowerCase();
-  if (l.startsWith(q)) return { score: 100, hits: range(0, q.length) };
+  if (l.startsWith(q)) return { score: 100, hits: range(0, q.length), at: 0 };
   for (let i = l.indexOf(q); i >= 0; i = l.indexOf(q, i + 1)) {
-    if (isWordStart(l, i)) return { score: 80, hits: range(i, q.length) };
+    if (isWordStart(l, i)) return { score: 80, hits: range(i, q.length), at: i };
   }
   const at = l.indexOf(q);
-  if (at >= 0) return { score: 60, hits: range(at, q.length) };
-  if (keywords.some((k) => k.toLowerCase().includes(q))) return { score: 50, hits: [] };
+  if (at >= 0) return { score: 60, hits: range(at, q.length), at };
+  if (keywords.some((k) => k.toLowerCase().includes(q))) return { score: 50, hits: [], at: 0 };
   // subsequence: every query letter, in order (spaces in the query are skipped)
   const hits: number[] = [];
   let from = 0;
@@ -52,18 +61,18 @@ function score(label: string, keywords: readonly string[], q: string): { score: 
   const first = hits[0] ?? 0;
   const last = hits[hits.length - 1] ?? 0;
   const spread = last - first + 1 - hits.length; // letters skipped between the first and last hit
-  return { score: Math.max(1, 40 - spread), hits };
+  return { score: Math.max(1, 40 - spread), hits, at: first };
 }
 
 export function rank(commands: readonly Command[], query: string): Ranked[] {
   const q = query.trim().toLowerCase();
   if (!q) return commands.map((command) => ({ command, score: 0, hits: [] }));
-  const out: (Ranked & { order: number })[] = [];
+  const out: (Ranked & { at: number; order: number })[] = [];
   commands.forEach((command, order) => {
     const s = score(command.label, command.keywords ?? [], q);
-    if (s) out.push({ command, score: s.score, hits: s.hits, order });
+    if (s) out.push({ command, score: s.score, hits: s.hits, at: s.at, order });
   });
-  out.sort((a, b) => b.score - a.score || a.order - b.order);
+  out.sort((a, b) => b.score - a.score || a.at - b.at || a.order - b.order);
   return out.map(({ command, score: sc, hits }) => ({ command, score: sc, hits }));
 }
 

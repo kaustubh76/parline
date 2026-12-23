@@ -39,4 +39,22 @@ describe("command ranking", () => {
   it("groups keep the order they first appear in", () => {
     expect(grouped(rank(ALL, "")).map((g) => g.group)).toEqual(["Go to", "Do", "Playground", "Settings"]);
   });
+
+  it("breaks a tie for the label where the match comes earlier, so 'ci gate' runs the gate", () => {
+    const list = [
+      cmd("go-statement", "Release statement and CI gate", "Go to", ["ci", "statement"]), // listed first
+      cmd("run-ci", "Run the CI gate", "Do", ["statement", "pipeline"]),
+    ];
+    const ids = (q: string) => rank(list, q).map((r) => r.command.id);
+    expect(ids("ci gate")).toEqual(["run-ci", "go-statement"]); // both word starts: index 8 beats 22
+    expect(ids("gate")).toEqual(["run-ci", "go-statement"]);
+    expect(ids("ci")).toEqual(["run-ci", "go-statement"]);
+    expect(ids("statement")).toEqual(["go-statement", "run-ci"]); // a word start still beats a keyword
+    expect(rank(list, "ci gate")[1]?.hits).toEqual([22, 23, 24, 25, 26, 27, 28]); // hits are unchanged
+  });
+
+  it("keeps the list order when the matches start at the same place", () => {
+    const list = [cmd("b", "Load “Retry storm”", "Playground"), cmd("a", "Load “Clean run”", "Playground")];
+    expect(rank(list, "load").map((r) => r.command.id)).toEqual(["b", "a"]);
+  });
 });

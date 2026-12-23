@@ -116,7 +116,7 @@ describe("the palette on the pages", () => {
     await waitFor(() => expect(document.documentElement.dataset.theme).toBe("light"));
     await waitFor(() => expect(screen.getByRole("button", { name: "Switch to dark theme" })).toBeInTheDocument());
 
-    await open("run the"); // "ci gate" alone also matches the section jump, which ranks first
+    await open("ci gate"); // matches the section jump too; Enter must run the gate, not jump
     const statement = screen.getByRole("region", { name: /Spend per successful run/ });
     await waitFor(() => expect(within(statement).getByRole("button", { name: "Skip" })).toBeInTheDocument());
     scroll.mockRestore();
