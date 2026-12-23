@@ -5,8 +5,13 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+# evidence: only the collection the post quotes is published (spec 14.4, 18); pilot,
+# wiring and spike evidence stay local
 evidence/*
 !evidence/.gitkeep
+!evidence/README.md
+!evidence/collection-*/
+!evidence/sentry-check-challenge-*
 .venv/
 *.zip
 .DS_Store
