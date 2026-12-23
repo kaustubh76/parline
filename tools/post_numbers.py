@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import os
 import re
 import subprocess
 import sys
@@ -37,6 +38,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from agents.repo_scout.run import load_dotenv
 from parline.config import FeedConfig
 from parline.detect.issues import money, pct
 from parline.pricing.feed import PriceFeed
@@ -55,7 +57,7 @@ from parline.types import RunRecord
 ROOT = Path(__file__).resolve().parent.parent
 EVIDENCE = ROOT / "evidence"
 POST_ENV = "challenge"                      # the only environment the post may quote
-DEFAULT_PROJECT = "acr-rm/parline"
+NO_PROJECT = "<org>/parline"                # shown when no Sentry project is configured
 
 # A README shortcut is the agent's own choice: it read the README (ok) and answered without
 # the release evidence. A refused call (get_readme:ratelimit) is GitHub's doing, not a shortcut.
@@ -190,6 +192,16 @@ def fired_regressions(regressions: Mapping[str, Any] | None,
         if title.startswith("Spend Regression ["):
             fired.append(title)
     return fired
+
+
+def project_from(environ: Mapping[str, str]) -> str:
+    """The Sentry project, by the same rule as tools/preflight.py: SENTRY_PROJECT, else
+    <SENTRY_ORG>/parline."""
+    if environ.get("SENTRY_PROJECT"):
+        return environ["SENTRY_PROJECT"]
+    if environ.get("SENTRY_ORG"):
+        return f"{environ['SENTRY_ORG']}/parline"
+    return NO_PROJECT
 
 
 def count_tests() -> int | None:
@@ -352,7 +364,7 @@ def build(runs: Sequence[RunRecord], *, source: str, env: str = POST_ENV,
           preview: bool = False, agent: str | None = None, statement: str | None = None,
           regressions: Mapping[str, Any] | None = None, sentry: Mapping[str, Any] | None = None,
           sentry_path: str | None = None, snapshot_asof: str | None = None,
-          test_count: int | None = None) -> Sheet:
+          test_count: int | None = None, project: str | None = None) -> Sheet:
     agents = sorted({r.agent for r in runs})
     agent = agent or (agents[0] if len(agents) == 1 else None)
     if agent is None:
@@ -427,7 +439,8 @@ def build(runs: Sequence[RunRecord], *, source: str, env: str = POST_ENV,
         values.append(Value("`make test` runs ⟦…⟧ tests", f"{test_count:,}",
                             "pytest --collect-only"))
 
-    project = str((sentry or {}).get("project") or DEFAULT_PROJECT)
+    # the project the Sentry check read wins; else the configured one
+    project = str((sentry or {}).get("project") or project or NO_PROJECT)
     broken = sorted((r for r in mine if r.path_verdict == "broken" and cost_of(r) is not None),
                     key=lambda r: (-(cost_of(r) or 0.0), r.ts))[:3]
     leads = [{"release": short(str(r.release)), "task": r.task, "cost": money(cost_of(r) or 0.0),
@@ -501,6 +514,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--no-test-count", action="store_true", help="skip pytest --collect-only")
     args = p.parse_args(argv)
 
+    load_dotenv(ROOT / ".env")                 # SENTRY_PROJECT / SENTRY_ORG, as preflight does
     log = args.evidence / "runs.jsonl"
     if not log.is_file():
         print(f"no run log at {log}", file=sys.stderr)
@@ -517,7 +531,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                       agent=args.agent, statement=_read(args.evidence / "statement.txt"),
                       regressions=json.loads(regressions_text) if regressions_text else None,
                       sentry=sentry, sentry_path=str(sentry_path) if sentry_path else None,
-                      test_count=None if args.no_test_count else count_tests())
+                      test_count=None if args.no_test_count else count_tests(),
+                      project=project_from(os.environ))
     except ValueError as exc:
         print(f"post_numbers: {exc}", file=sys.stderr)
         return 2

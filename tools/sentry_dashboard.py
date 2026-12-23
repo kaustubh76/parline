@@ -1,8 +1,8 @@
 """The Parline dashboard (spec section 13) as code.
 
-    python tools/sentry_dashboard.py validate --project acr-rm/parline-wiring --env wiring
-    python tools/sentry_dashboard.py create   --project acr-rm/parline-wiring --title-suffix " (wiring)" --environment wiring
-    python tools/sentry_dashboard.py create   --project acr-rm/parline --environment challenge
+    python tools/sentry_dashboard.py validate --project <org>/parline-wiring --env wiring
+    python tools/sentry_dashboard.py create   --project <org>/parline-wiring --title-suffix " (wiring)" --environment wiring
+    python tools/sentry_dashboard.py create   --project <org>/parline --environment challenge
 
 ``validate`` runs every widget's exact query through Explore and prints how many rows
 it returns, so a typo or an untyped numeric field fails here and not on a blank widget.

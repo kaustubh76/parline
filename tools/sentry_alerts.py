@@ -1,8 +1,8 @@
 """Parline's two issue alerts (spec section 13), as code.
 
-    python tools/sentry_alerts.py --project acr-rm/parline --env challenge [--dry-run]
-    python tools/sentry_alerts.py --project acr-rm/parline --status
-    python tools/sentry_alerts.py --project acr-rm/parline-wiring --env wiring --to-me
+    python tools/sentry_alerts.py --project <org>/parline --env challenge [--dry-run]
+    python tools/sentry_alerts.py --project <org>/parline --status
+    python tools/sentry_alerts.py --project <org>/parline-wiring --env wiring --to-me
 
 * "Parline: Spend Regression": a new issue tagged ``parline.kind:spend_regression``.
 * "Parline: blind spend burst": a blind-spend issue (``parline.verdict:blind``) with more
@@ -152,7 +152,7 @@ def status(cli: SentryCli, project: str, as_json: bool) -> int:
 
 def main(argv: Sequence[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    p.add_argument("--project", required=True, help="org/project, e.g. acr-rm/parline")
+    p.add_argument("--project", required=True, help="org/project, e.g. <org>/parline")
     p.add_argument("--env", default="challenge", help="environment whose events may alert")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--to-me", action="store_true",

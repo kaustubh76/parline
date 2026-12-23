@@ -46,7 +46,7 @@ from the spans and the dated price snapshot. The full design is
 ```bash
 python -m venv .venv && . .venv/bin/activate      # Python 3.10+
 make setup                                         # editable install + dev tools
-make test                                          # 2,499 tests, no network
+make test                                          # 2,503 tests, no network
 make offline                                       # demo agent, scripted model + fake GitHub
 python -m parline.report.cli statement --jsonl out/offline/runs.jsonl \
        --from repo-scout@v1 --to repo-scout@v3     # synthetic numbers: wiring check only

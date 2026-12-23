@@ -198,7 +198,25 @@ def test_leads_are_the_most_expensive_broken_runs():
     runs[costly] = dataclasses.replace(runs[costly], cost_actual=0.01)
     leads = build(runs).leads
     assert len(leads) == 3 and leads[0]["trace_id"] == runs[costly].trace_id
-    assert leads[0]["open"] == f"sentry trace view acr-rm/parline/{runs[costly].trace_id} -w"
+    assert leads[0]["open"] == f"sentry trace view <org>/parline/{runs[costly].trace_id} -w"
+
+
+@pytest.mark.parametrize("environ, project", [
+    ({}, "<org>/parline"),                                        # no personal default
+    ({"SENTRY_ORG": "acme"}, "acme/parline"),
+    ({"SENTRY_ORG": "acme", "SENTRY_PROJECT": "acme/agents"}, "acme/agents"),
+])
+def test_the_project_follows_the_same_rule_as_preflight(environ, project):
+    assert pn.project_from(environ) == project
+
+
+def test_leads_open_in_the_project_sentry_check_used_else_the_configured_one():
+    runs = story_a()
+    configured = build(runs, project="acme/parline").leads[0]["open"]
+    assert configured.startswith("sentry trace view acme/parline/")
+    checked = build(runs, project="acme/parline", sentry={"project": "acme/other", "checks": []},
+                    sentry_path="sc.json").leads[0]["open"]
+    assert checked.startswith("sentry trace view acme/other/")
 
 
 def test_find_sentry_check_picks_the_newest_file_covering_the_log(tmp_path):

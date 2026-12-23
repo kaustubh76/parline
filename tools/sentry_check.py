@@ -1,7 +1,7 @@
 """Reconcile what Sentry stored with Parline's local run log.
 
-    python tools/sentry_check.py --project acr-rm/parline-wiring --env wiring --log out/wiring/runs.jsonl
-    python tools/sentry_check.py --project acr-rm/parline --env challenge --log out/runs.jsonl
+    python tools/sentry_check.py --project <org>/parline-wiring --env wiring --log out/wiring/runs.jsonl
+    python tools/sentry_check.py --project <org>/parline --env challenge --log out/runs.jsonl
 
 Every number in the write-up must trace to a file (spec section 18). This checks that
 the numbers Sentry shows (Explore, Issues, traces, Conversations) are the same numbers
@@ -487,7 +487,7 @@ def write_evidence(args: argparse.Namespace, exp: Expected, obs: Observed,
 
 def main(argv: Sequence[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    p.add_argument("--project", required=True, help="org/project, e.g. acr-rm/parline")
+    p.add_argument("--project", required=True, help="org/project, e.g. <org>/parline")
     p.add_argument("--env", required=True, help="Sentry environment of the runs")
     p.add_argument("--log", default="out/runs.jsonl", help="Parline run log (JSONL)")
     p.add_argument("--wait", type=float, default=180.0, help="seconds to wait for ingestion")
