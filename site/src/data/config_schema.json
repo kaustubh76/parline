@@ -11,6 +11,7 @@
   {"name":"default_task","type":"str","default":"default"},
   {"name":"evidence","type":"Mapping[str, set[str]]","default":{}},
   {"name":"classifiers","type":"Mapping[str, ToolClassifier]","default":{}},
+  {"name":"handoff_prefixes","type":"tuple[str, ...]","default":["transfer_to_","transfer_back_to_"]},
   {"name":"local_log","type":"str | None","default":"out/runs.jsonl"},
   {"name":"max_traces","type":"int","default":2000},
   {"name":"max_conversations","type":"int","default":5000},

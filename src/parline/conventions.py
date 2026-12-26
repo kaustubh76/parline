@@ -26,6 +26,10 @@ IN_PROVIDER: Final = "gen_ai.provider.name"
 IN_TOKENS_IN: Final = "gen_ai.usage.input_tokens"
 IN_TOKENS_OUT: Final = "gen_ai.usage.output_tokens"
 IN_OUTPUT_MESSAGES: Final = "gen_ai.output.messages"
+# Sentry's OpenAI, OpenAI Agents, LangChain, LiteLLM and Google GenAI integrations write the
+# reply here instead of gen_ai.output.messages (sentry-sdk 3.1)
+IN_RESPONSE_TEXT: Final = "gen_ai.response.text"
+IN_RESPONSE_TOOL_CALLS: Final = "gen_ai.response.tool_calls"
 IN_FINISH_REASONS: Final = "gen_ai.response.finish_reasons"
 IN_TOOL_NAME: Final = "gen_ai.tool.name"
 IN_TOOL_ARGS: Final = "gen_ai.tool.call.arguments"
@@ -94,7 +98,10 @@ A_CONV_OVER: Final = "parline.conversation.over_par"
 # ------------------------------------------------------------ vocabularies
 OUTCOMES: Final = ("ok", "empty", "notfound", "ratelimit", "denied", "invalid", "timeout", "error")
 FAILED_OUTCOMES: Final = frozenset(OUTCOMES) - {"ok"}
-TERMINALS: Final = ("answer", "budget", "truncated", "silent", "crash", "nomodel")
+TERMINALS: Final = ("answer", "budget", "truncated", "silent", "crash", "nomodel", "handoff")
+# default names of handoff tools: OpenAI Agents SDK (transfer_to_<agent>) and LangGraph
+# supervisors (transfer_to_<agent>, transfer_back_to_<supervisor>)
+HANDOFF_PREFIXES: Final = ("transfer_to_", "transfer_back_to_")
 PATH_VERDICTS: Final = ("healthy", "degraded", "broken")
 BROKEN_MOTIFS: Final = ("crash", "silent_end", "budget_exhausted", "answered_without_data",
                         "ungrounded_answer")

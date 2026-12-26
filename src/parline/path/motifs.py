@@ -13,6 +13,9 @@ issue. If you cannot write that sentence, it is not a motif:
     same_args_retry        it re-sent a call that had already failed, unchanged
     oscillation            it alternated between two calls, back and forth
     dead_tool              a tool it called twice or more never succeeded
+
+A run that ends by handing off to another agent (terminal ``handoff``) has no
+ending motif: the next agent's run answers for the outcome.
 """
 
 from __future__ import annotations

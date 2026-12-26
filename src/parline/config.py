@@ -10,6 +10,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Literal
 
+from . import conventions as C
+
 WriteCost = Literal["never", "billed_only", "market"]
 
 # fn(tool_name, parsed_result, span_attributes) -> outcome or None (fall through)
@@ -65,6 +67,9 @@ class ParlineConfig:
     default_task: str = "default"
     evidence: Mapping[str, set[str]] = field(default_factory=dict)      # agent -> tool names
     classifiers: Mapping[str, ToolClassifier] = field(default_factory=dict)
+    # a run whose last model call only asks for these tools handed off (=>handoff), not ran
+    # out of steps (=>budget)
+    handoff_prefixes: tuple[str, ...] = C.HANDOFF_PREFIXES
     local_log: str | None = "out/runs.jsonl"
     max_traces: int = 2000
     max_conversations: int = 5000

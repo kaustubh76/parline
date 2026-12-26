@@ -18,9 +18,15 @@ evidence of failure):
 * A tool span with no result attribute at all (instrumentation that does not
   record results) is ``ok`` unless a status or HTTP rule says otherwise. A
   recorded empty result (``null``, ``[]``, ...) is ``empty``.
-* A model span with no output-messages attribute (Sentry integrations omit
-  them unless ``send_default_pii`` is on) takes its terminal from the finish
-  reason; it is not ``silent``.
+* A model span that recorded no reply (no ``gen_ai.output.messages``, no
+  ``gen_ai.response.text`` or ``gen_ai.response.tool_calls``: output collection
+  is off) takes its terminal from the finish reason; it is not ``silent``.
+
+Sentry's own AI integrations disagree on where the reply goes: Anthropic and
+Pydantic AI write ``gen_ai.output.messages``; OpenAI, OpenAI Agents, LangChain,
+LiteLLM and Google GenAI write ``gen_ai.response.text`` and
+``gen_ai.response.tool_calls``. ``read_reply`` reads all of them, so a run's
+ending is the same whichever integration recorded it.
 """
 
 from __future__ import annotations
@@ -29,6 +35,7 @@ import json
 import logging
 import re
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from typing import Any
 
 from .. import conventions as C
@@ -46,6 +53,9 @@ _GITHUB_ERROR_KEYS = frozenset({"message", "documentation_url", "status"})
 _ERROR_PREFIXES = ("error", "exception", "traceback", "<!doctype html", "<html")
 _TOOLCALL_FINISH = ("tool_calls", "tool_call", "tool_use", "function_call")
 _TRUNCATED_FINISH = ("length", "max_tokens")
+# sentry-sdk 3.1's OpenAI integration dumps the reply message with missing values as the
+# string "None" ({"content": "None", "tool_calls": "None", ...}); JSON writers use null
+_NONE_TEXT = frozenset({"none", "null"})
 
 _SEP = r"[\s_-]*"
 # A keyword starts a word: after a non-word character, or at a camelCase hump (lower → upper,
@@ -240,40 +250,82 @@ def _classify_tool(attrs: Mapping[str, Any], status: str | None,
     return "ok"
 
 
-def terminal_outcome(attrs: Mapping[str, Any], status: str | None) -> str:
+@dataclass(frozen=True)
+class Reply:
+    """What a model span recorded about the model's reply."""
+    text: str
+    calls: tuple[str, ...]          # requested tool names; "" where the span omits the name
+
+
+def read_reply(attrs: Mapping[str, Any]) -> Reply | None:
+    """The reply a model (or agent) span recorded, from whichever attribute holds it.
+
+    ``gen_ai.output.messages`` wins: Sentry's ``[{role, parts:[{type, content|name}]}]``
+    shape or OpenAI-style ``{content, tool_calls}`` messages, as a list or a JSON string.
+    Otherwise ``gen_ai.response.tool_calls`` and ``gen_ai.response.text``, as Sentry's OpenAI,
+    OpenAI Agents, LangChain, LiteLLM and Google GenAI integrations write them (a string, a
+    list of strings, or a dumped message). None when the span recorded no reply at all, for
+    example with output collection turned off: absence of a reply is not an empty reply.
+    """
+    raw = attrs.get(C.IN_OUTPUT_MESSAGES)
+    if raw is not None:
+        text, calls = _read_output(parse_result(raw))
+        return Reply(text, tuple(calls))
+    raw_calls, raw_text = attrs.get(C.IN_RESPONSE_TOOL_CALLS), attrs.get(C.IN_RESPONSE_TEXT)
+    if raw_calls is None and raw_text is None:
+        return None
+    names = _call_names(parse_result(raw_calls))
+    text, more = _read_response_text(parse_result(raw_text))
+    return Reply(text, tuple(names + more))
+
+
+def terminal_outcome(attrs: Mapping[str, Any], status: str | None,
+                     handoff_prefixes: Iterable[str] = C.HANDOFF_PREFIXES) -> str:
     """Outcome of a model span, used for the run's LAST model span (spec 6.2).
 
     crash (status not ok) · truncated (finish reason length/max_tokens) ·
-    toolcall (output contains a tool_call part) · silent (no text) · answer.
-    Output messages follow Sentry's ``[{role, parts:[{type, content|name}]}]`` shape,
-    as a list or a JSON string. OpenAI-style ``{content, tool_calls}`` messages are
-    read too. With no output messages recorded, the finish reason decides.
+    handoff (it only asks for handoff tools, ``transfer_to_*`` by default) ·
+    toolcall (it asks for any other tool) · silent (no text) · answer.
+    The reply comes from ``read_reply``. With no reply recorded, the finish reason decides,
+    and no finish reason means ``answer``.
     """
     if not status_ok(status):
         return "crash"
     reasons = _finish_reasons(attrs.get(C.IN_FINISH_REASONS))
     if any(t in r for r in reasons for t in _TRUNCATED_FINISH):
         return "truncated"
-    if C.IN_OUTPUT_MESSAGES not in attrs or attrs.get(C.IN_OUTPUT_MESSAGES) is None:
+    reply = read_reply(attrs)
+    if reply is None:
         return "toolcall" if any(t in r for r in reasons for t in _TOOLCALL_FINISH) else "answer"
-
-    text, calls = _read_output(parse_result(attrs.get(C.IN_OUTPUT_MESSAGES)))
-    if calls:
+    if reply.calls:
+        prefixes = tuple(p for p in handoff_prefixes if p)
+        if prefixes and all(name.startswith(prefixes) for name in reply.calls):
+            return "handoff"
         return "toolcall"
-    if not text.strip():
+    if not reply.text.strip():
         return "silent"
     return "answer"
 
 
+def recorded_empty_output(attrs: Mapping[str, Any]) -> bool:
+    """True when a span recorded an output and it is empty: no text, no tool call.
+
+    For agent spans: the OpenAI Agents SDK integration records the run's final output on the
+    ``invoke_agent`` span even when the last model span recorded nothing.
+    """
+    reply = read_reply(attrs)
+    return reply is not None and not reply.calls and not reply.text.strip()
+
+
 # ----------------------------------------------------------------- helpers
-def _read_output(out: Any) -> tuple[str, int]:
-    """(concatenated text, number of tool calls) from output messages in any common shape."""
+def _read_output(out: Any) -> tuple[str, list[str]]:
+    """(concatenated text, requested tool names) from output messages in any common shape."""
     if isinstance(out, str):
-        return out, 0
+        return out, []
     messages: Iterable[Any] = out if isinstance(out, list) else [out] if isinstance(out, dict) \
         else []
     text: list[str] = []
-    calls = 0
+    calls: list[str] = []
     for msg in messages:
         if not isinstance(msg, dict):
             continue
@@ -286,14 +338,60 @@ def _read_output(out: Any) -> tuple[str, int]:
                 if kind == "text":
                     text.append(str(part.get("content") or ""))
                 elif kind == "tool_call":
-                    calls += 1
+                    calls.append(str(part.get("name") or ""))
         content = msg.get("content")
         if isinstance(content, str):
             text.append(content)
         tool_calls = msg.get("tool_calls")
         if isinstance(tool_calls, list):
-            calls += len(tool_calls)
+            calls.extend(_call_name(c) for c in tool_calls)
     return "".join(text), calls
+
+
+def _read_response_text(value: Any) -> tuple[str, list[str]]:
+    """(text, tool names) from ``gen_ai.response.text``: a string, a list of strings, or a
+    dumped message (OpenAI Chat Completions, missing values as the string "None")."""
+    items: list[Any] = value if isinstance(value, list) else [value]
+    text: list[str] = []
+    calls: list[str] = []
+    for item in items:
+        if isinstance(item, str):
+            if not _is_none_text(item):
+                text.append(item)
+        elif isinstance(item, dict):
+            for key in ("content", "text"):
+                part = item.get(key)
+                if isinstance(part, str) and not _is_none_text(part):
+                    text.append(part)
+            calls.extend(_call_names(item.get("tool_calls")))
+            if isinstance(item.get("parts"), list):
+                more_text, more_calls = _read_output([{"parts": item["parts"]}])
+                text.append(more_text)
+                calls.extend(more_calls)
+    return "".join(text), calls
+
+
+def _call_names(value: Any) -> list[str]:
+    """Tool names from a tool-call list, or one call an SDK unpacked from a one-item list."""
+    if isinstance(value, dict):
+        value = [value]
+    if not isinstance(value, list):
+        return []                    # None, or "None" where the SDK wrote a missing value
+    return [_call_name(c) for c in value if c is not None and not _is_none_text(c)]
+
+
+def _call_name(call: Any) -> str:
+    """``{"name": ...}`` (Agents, LangChain, Anthropic, Google) or
+    ``{"function": {"name": ...}}`` (OpenAI Chat Completions); "" when there is none."""
+    if not isinstance(call, dict):
+        return ""
+    fn = call.get("function")
+    name = call.get("name") or (fn.get("name") if isinstance(fn, dict) else None)
+    return str(name) if name else ""
+
+
+def _is_none_text(value: Any) -> bool:
+    return isinstance(value, str) and value.strip().lower() in _NONE_TEXT
 
 
 def _finish_reasons(raw: Any) -> list[str]:

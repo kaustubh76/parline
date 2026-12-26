@@ -213,12 +213,13 @@ would live server-side; the library keeps it locally to stay dependency-free.
 |---|---|---|---|
 | all | `sentry.op` | yes | routing: `gen_ai.invoke_agent`, `gen_ai.chat` (also `gen_ai.generate_content`, `gen_ai.text_completion`), `gen_ai.execute_tool` |
 | agent | `gen_ai.agent.name` | yes | par key |
-| agent | `parline.task` | recommended | par key; `default` if missing |
+| agent | `parline.task` | recommended | par key; `default` if missing. With an integration's agent spans, `sentry_sdk.set_attribute("parline.task", …)` puts it on every span in scope |
 | agent | `gen_ai.conversation.id` | optional | conversation totals (set via `sentry_sdk.ai.set_conversation_id`) |
+| agent | `gen_ai.response.text` / `gen_ai.output.messages` | optional | an empty final output marks a silent end when the last model span recorded no reply (6.2) |
 | chat | `gen_ai.request.model` / `gen_ai.response.model` | yes | resolver input (response wins) |
 | chat | `gen_ai.provider.name` | yes | host match, local detection |
 | chat | `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens` | yes | marks |
-| chat | `gen_ai.output.messages` | yes | final outcome (answer / tool call / silent) |
+| chat | `gen_ai.output.messages`, or `gen_ai.response.text` + `gen_ai.response.tool_calls` | yes | final outcome (answer / tool call / handoff / silent); the second pair is what Sentry's OpenAI, OpenAI Agents, LangChain, LiteLLM and Google GenAI integrations write |
 | chat | `gen_ai.response.finish_reasons` | optional | truncated detection |
 | chat | `parline.billed_usd` | optional | real billed cost if the provider returned one |
 | chat | `parline.served_by` | optional | the host that actually served the call |
@@ -362,6 +363,22 @@ From the **last** model span of the run: status not ok → `crash`; finish
 reason contains `length`/`max_tokens` → `truncated`; output contains a tool
 call → `toolcall` (the step budget ran out before the tool ran; rendered as
 `budget` in the path); no text → `silent`; else `answer`.
+
+*Amended 2026-12-26 (Sentry's integrations, measured on sentry-sdk 3.1.0):*
+- **Where the reply is.** Anthropic and Pydantic AI write `gen_ai.output.messages`.
+  OpenAI, OpenAI Agents, LangChain, LiteLLM and Google GenAI write
+  `gen_ai.response.text` and `gen_ai.response.tool_calls` instead, and the OpenAI
+  integration writes no finish reason. The output is read from whichever is
+  present; `gen_ai.output.messages` wins.
+- **Handoffs.** If every tool the last call asks for is a handoff tool
+  (`handoff_prefixes`, default `transfer_to_` and `transfer_back_to_`), the ending
+  is `handoff`, not `budget`. It carries no motif, and a clean handoff run teaches
+  par, so a router agent gets one.
+- **Empty final reply.** If the last model span recorded no reply at all, but the
+  agent span records an empty final output, the ending is `silent`. The OpenAI
+  Agents SDK records it that way.
+- **Nothing recorded.** If no reply was recorded anywhere (output collection off),
+  the ending is still decided by the finish reason, or `answer`.
 
 ### 6.3 Path signature
 
@@ -515,6 +532,7 @@ when the interval excludes 0. Host scorecard: the same metrics grouped by
 | `feed.ttl_s` | 3600 | |
 | `task_attr` | `parline.task` | |
 | `evidence` | `{}` | Per agent: tools whose success must back an answer |
+| `handoff_prefixes` | `("transfer_to_", "transfer_back_to_")` | Tool names that hand the run to another agent (OpenAI Agents SDK and LangGraph defaults); a last call to only these ends `handoff`, not `budget` (6.2, amended) |
 | `aliases` | `{}` | Model name overrides |
 | `local_log` | `out/runs.jsonl` | |
 

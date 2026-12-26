@@ -28,6 +28,7 @@ class Step:
     tokens_in: int = 0
     tokens_out: int = 0
     mark: Mark | None = None  # chat steps only, set during pricing
+    reply_seen: bool = True   # chat steps: the span recorded the reply (False: outcome defaulted)
 
     @property
     def tokens(self) -> int:

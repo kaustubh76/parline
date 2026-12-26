@@ -56,8 +56,15 @@ from .accounting.par import ParBook
 from .config import ParlineConfig
 from .detect.issues import blind_spend_event, over_par_event, path_event, regression_event
 from .detect.regression import RegressionWatch
-from .path.classify import classify_tool, status_ok, terminal_outcome
+from .path.classify import (
+    classify_tool,
+    read_reply,
+    recorded_empty_output,
+    status_ok,
+    terminal_outcome,
+)
 from .path.motifs import analyse
+from .path.signature import ordered
 from .pricing.feed import PriceFeed
 from .pricing.mark import mark_call
 from .pricing.resolve import Resolver
@@ -120,6 +127,9 @@ class Parline:
         # a bare string is one tool name, not an iterable of single-letter tool names
         cfg = dataclasses.replace(cfg, evidence={
             str(k): {v} if isinstance(v, str) else set(v) for k, v in cfg.evidence.items()})
+        prefixes = cfg.handoff_prefixes
+        cfg = dataclasses.replace(cfg, handoff_prefixes=(prefixes,) if isinstance(prefixes, str)
+                                  else tuple(str(p) for p in prefixes))
         if cfg.write_cost not in ("never", "billed_only", "market"):
             raise ValueError("write_cost must be never, billed_only or market, "
                              f"not {cfg.write_cost!r}")
@@ -267,9 +277,11 @@ class Parline:
                              _str(attrs.get(C.IN_SERVED_BY)), _finite(attrs.get(C.IN_BILLED_USD)))
         start, end = _times(span)
         self._buffer(span, Step(
-            kind="chat", name=raw_model or "model", outcome=terminal_outcome(attrs, status),
+            kind="chat", name=raw_model or "model",
+            outcome=terminal_outcome(attrs, status, self.config.handoff_prefixes),
             start=start, end=end, span_id=str(span.get("span_id") or ""), status=status or "ok",
-            tokens_in=tin, tokens_out=tout, mark=priced.mark))
+            tokens_in=tin, tokens_out=tout, mark=priced.mark,
+            reply_seen=read_reply(attrs) is not None))
         return self._chat_writes(attrs, raw_model, tin, tout, priced)
 
     def _price(self, raw_model: str | None, tin: int, tout: int, provider: str | None,
@@ -351,6 +363,7 @@ class Parline:
         trace_id, sid = str(trace_id), str(sid)
         parent = _str(span.get("parent_span_id"))
         steps, dropped = self._claim(trace_id, sid, parent)
+        _settle_silent_end(steps, attrs)
 
         agent = _str(attrs.get(C.IN_AGENT_NAME)) or _str(span.get("name")) or "agent"
         task = _str(attrs.get(self.config.task_attr)) or self.config.default_task
@@ -540,9 +553,23 @@ def _make_watch(cfg: ParlineConfig) -> RegressionWatch | None:
 
 
 def _is_clean(path: PathResult, ledger: Ledger) -> bool:
-    """Only clean runs teach par: healthy path, an answer, every model call priced."""
-    return (path.verdict == "healthy" and path.terminal == "answer"
+    """Only clean runs teach par: healthy path, an answer (or, for a router agent, a
+    handoff), every model call priced."""
+    return (path.verdict == "healthy" and path.terminal in ("answer", "handoff")
             and ledger.priced_calls > 0 and ledger.unpriced_calls == 0)
+
+
+def _settle_silent_end(steps: list[Step], agent_attrs: Mapping[str, Any]) -> None:
+    """A model span that recorded no reply defaults to ``answer``. If it is the run's last and
+    the agent span recorded an empty final output (the OpenAI Agents SDK integration writes
+    one), the run ended without a word: ``silent``. Changes nothing when the last model span
+    recorded its reply, so instrumentation that writes replies is never second-guessed."""
+    chats = [s for s in ordered(steps) if s.kind == "chat"]
+    if not chats:
+        return
+    last = chats[-1]
+    if not last.reply_seen and last.outcome == "answer" and recorded_empty_output(agent_attrs):
+        last.outcome = "silent"
 
 
 def _main_host(steps: Iterable[Step]) -> str | None:
