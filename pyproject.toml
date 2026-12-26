@@ -23,8 +23,11 @@ requires = ["setuptools>=77"]   # SPDX license string (PEP 639)
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
-where = ["src", "."]
-include = ["parline*", "agents*"]
+# The wheel is the library only. The demo agent (`agents/`) stays in the repository: a
+# top-level `agents` package in site-packages overwrites the OpenAI Agents SDK, which
+# installs under the same name. Run the demo from a checkout (`python -m agents.repo_scout.run`).
+where = ["src"]
+include = ["parline*"]
 # Only directories with an __init__.py are packages. The pyproject default (namespace
 # packages) treats any matching directory as one, which shipped a stray `parline-skeleton/`
 # checkout inside the wheel.

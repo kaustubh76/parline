@@ -2,6 +2,9 @@
 out/
 __pycache__/
 *.egg-info/
+# setuptools reuses a stale build/lib in later wheels: never keep or commit it
+build/
+dist/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/

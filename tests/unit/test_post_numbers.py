@@ -12,8 +12,9 @@ from parline.report.statement import render, summarize
 from tests.unit.test_detect import rec
 
 pytestmark = pytest.mark.unit
-_spec = importlib.util.spec_from_file_location(
-    "post_numbers", Path(__file__).resolve().parents[2] / "tools" / "post_numbers.py")
+_tools = Path(__file__).resolve().parents[2] / "tools"
+sys.path.insert(0, str(_tools))          # its sibling helper, _repo_root
+_spec = importlib.util.spec_from_file_location("post_numbers", _tools / "post_numbers.py")
 pn = importlib.util.module_from_spec(_spec)
 sys.modules["post_numbers"] = pn
 _spec.loader.exec_module(pn)

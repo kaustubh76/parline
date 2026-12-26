@@ -38,6 +38,8 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+import _repo_root  # noqa: F401  (puts the repo root on sys.path for the demo agent)
+
 from agents.repo_scout.run import load_dotenv
 from parline.config import FeedConfig
 from parline.detect.issues import money, pct

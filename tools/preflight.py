@@ -30,6 +30,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import _repo_root  # noqa: F401  (puts the repo root on sys.path for the demo agent)
 import httpx
 import sentry_alerts
 import sentry_dashboard
