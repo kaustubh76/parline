@@ -5,6 +5,7 @@ import json
 
 import pytest
 import sentry_sdk
+from sentry_sdk.transport import HttpTransport
 
 from agents.repo_scout import run as run_mod
 from agents.repo_scout.agent import RepoScout
@@ -283,7 +284,8 @@ def test_live_runs_default_to_out_and_take_an_out_dir(sandbox, monkeypatch):
     t = run_mod.resolve_target(run_mod.parse_args(["--release", "v1", "--rounds", "1",
                                                    "--out", "out/pilot"]))
     assert (t.out, t.environment, t.dsn) == (sandbox / "out" / "pilot", "pilot", MAIN)
-    assert t.transport is None and t.release == "repo-scout@v1"
+    assert t.release == "repo-scout@v1"
+    assert issubclass(t.transport, HttpTransport) and t.transport.envelopes == t.out / "envelopes.jsonl"
     monkeypatch.delenv("SENTRY_ENVIRONMENT")
     t = run_mod.resolve_target(run_mod.parse_args(["--release", "v1", "--runs", "40"]))
     assert (t.out, t.environment) == (sandbox / "out", "challenge")
@@ -321,7 +323,8 @@ def test_fake_github_targets_the_wiring_project_as_wiring_llm(sandbox, monkeypat
     t = run_mod.resolve_target(run_mod.parse_args(["--release", "v1", "--fake-github",
                                                    "--rounds", "1"]))
     assert (t.dsn, t.environment, t.out) == (WIRING, "wiring-llm", sandbox / "out" / "wiring-llm")
-    assert t.release == "repo-scout-wiring-llm@v1" and t.transport is None
+    assert t.release == "repo-scout-wiring-llm@v1"
+    assert issubclass(t.transport, HttpTransport) and t.transport.envelopes == t.out / "envelopes.jsonl"
 
 
 def test_fake_github_uses_the_live_model_client_and_the_fake_github(sandbox, monkeypatch):
@@ -402,7 +405,7 @@ def test_send_goes_to_the_wiring_project_only(sandbox, monkeypatch):
     def init(**kw):
         if kw.get("dsn") == WIRING:                # the runner's init (not fixture teardown)
             seen.update(kw)
-            assert kw["transport"] is None         # the real HTTP transport would be used...
+            assert issubclass(kw["transport"], HttpTransport)   # real HTTP (plus a copy)...
             kw["transport"] = CaptureTransport()   # ...replaced so the test stays offline
         return real_init(**kw)
 
@@ -471,3 +474,81 @@ def test_tool_arguments_that_are_not_a_json_string_never_crash_the_run(
     tool = next(s for s in spans if s.get("gen_ai.tool.name") == "search_repos")
     assert result.error is None
     assert tool["parline.outcome"] == outcome
+
+
+# ------------------------------------------- live runs keep a local copy of what they send
+def _span_envelope(env: str = "challenge"):
+    from sentry_sdk.envelope import Envelope, Item, PayloadRef
+    payload = {"items": [{"trace_id": "t" * 32, "span_id": "s" * 16, "name": "invoke_agent scout",
+                          "attributes": {"sentry.environment": {"value": env, "type": "string"}}}]}
+    return Envelope(items=[Item(payload=PayloadRef(json=payload), type="span")])
+
+
+@pytest.fixture
+def sent(monkeypatch):
+    """What reached the SDK's HTTP transport, which never opens a connection here."""
+    seen: list = []
+    monkeypatch.setattr(HttpTransport, "capture_envelope", lambda self, env: seen.append(env))
+    return seen
+
+
+def _tee(path):
+    sentry_sdk.init(dsn=WIRING, transport=run_mod.tee_transport(path))
+    return sentry_sdk.get_client().transport
+
+
+def test_a_sending_run_keeps_a_local_copy_and_still_sends(sandbox, sent):
+    path = sandbox / "out" / "pilot-2" / "envelopes.jsonl"
+    transport = _tee(path)
+    transport.capture_envelope(_span_envelope())
+    assert len(sent) == 1                                          # Sentry got it
+    [line] = path.read_text().splitlines()                         # and so did the file
+    row = json.loads(line)
+    assert row["type"] == "span" and row["payload"]["items"][0]["name"] == "invoke_agent scout"
+
+
+def test_the_copy_has_the_offline_format(sandbox, sent):
+    """site_data.py reads both with one parser."""
+    tee, offline_copy = sandbox / "tee.jsonl", sandbox / "file.jsonl"
+    _tee(tee).capture_envelope(_span_envelope())
+    run_mod.FileTransport(offline_copy).capture_envelope(_span_envelope())
+    assert tee.read_text() == offline_copy.read_text()
+
+
+def test_a_failed_local_copy_never_stops_the_send(sandbox, sent, capsys):
+    blocker = sandbox / "not-a-dir"
+    blocker.write_text("")
+    transport = _tee(blocker / "envelopes.jsonl")                  # its parent is a file
+    transport.capture_envelope(_span_envelope())
+    transport.capture_envelope(_span_envelope())
+    assert len(sent) == 2
+    assert capsys.readouterr().err.count("local copy of the spans failed") == 1   # said once
+
+
+def test_a_fake_github_run_keeps_its_spans_next_to_its_run_log(sandbox, monkeypatch, sent):
+    """End to end through main(): the real-model wiring check writes envelopes.jsonl beside
+    runs.jsonl, and every span in it is the one that went to the wiring project."""
+    import httpx
+    monkeypatch.setenv("SENTRY_DSN", MAIN)
+    monkeypatch.setenv("SENTRY_DSN_WIRING", WIRING)
+    q = run_mod.schedule(1, 0)[0]
+
+    class StandIn(Scripted):
+        def __init__(self):
+            super().__init__(plan_for("v3", q, 0), provider="openrouter")
+
+        def close(self):
+            pass
+
+    real = run_mod.offline.github_transport()
+    monkeypatch.setattr(run_mod, "OpenAICompatible", StandIn)
+    monkeypatch.setattr(run_mod.offline, "github_transport",
+                        lambda: httpx.MockTransport(real.handle_request))
+    assert run_mod.main(["--release", "v3", "--fake-github", "--runs", "1"]) == 0
+    folder = sandbox / "out" / "wiring-llm"
+    rows = [json.loads(x) for x in (folder / "envelopes.jsonl").read_text().splitlines()]
+    spans = [i for r in rows if r["type"] == "span" for i in r["payload"]["items"]]
+    agent = [x for x in spans if x["attributes"].get("sentry.op", {}).get("value") == "gen_ai.invoke_agent"]
+    assert len(agent) == 1 and "parline.verdict" in agent[0]["attributes"]
+    assert {x["attributes"]["sentry.environment"]["value"] for x in spans} == {"wiring-llm"}
+    assert sum(len(e.items) for e in sent) == len(rows)            # the copy is exactly what was sent

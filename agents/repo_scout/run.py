@@ -24,6 +24,11 @@ and the Sentry envelopes as JSON lines) so synthetic numbers can never mix with
 the evidence in ``out/``. Interrupt with Ctrl-C at any time: state is flushed and
 the command to resume is printed.
 
+Every run that sends to Sentry also keeps a local copy of what it sent, in
+``<state folder>/envelopes.jsonl`` (same format as offline). That is how the site is built
+from the collection's real spans (``make site-data REAL=out``). The folder is gitignored and
+``make evidence`` never copies the file: it holds raw model output and host names.
+
 ``--offline --send`` is the end-to-end check in real Sentry: the same synthetic
 runs go to a *separate* project (``SENTRY_DSN_WIRING``), with environment
 ``wiring``, releases ``repo-scout-wiring@vN`` and state under ``out/wiring/``. It
@@ -43,6 +48,7 @@ import argparse
 import json
 import os
 import sys
+import threading
 import time
 import uuid
 from collections.abc import Sequence
@@ -51,7 +57,7 @@ from pathlib import Path
 from typing import Any
 
 import sentry_sdk
-from sentry_sdk.transport import Transport
+from sentry_sdk.transport import HttpTransport, Transport
 
 from parline import Parline, ParlineConfig
 from parline.config import FeedConfig, ParConfig, RegressionConfig
@@ -81,6 +87,18 @@ def load_dotenv(path: Path) -> None:
         os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
 
 
+ENVELOPES = "envelopes.jsonl"
+_write_lock = threading.Lock()      # spans and Parline's issue events arrive from several threads
+
+
+def append_envelope(path: Path, envelope: Any) -> None:
+    """Every item of an envelope as one JSON line: {"type": ..., "payload": ...}."""
+    lines = "".join(json.dumps({"type": item.headers.get("type"), "payload": item.payload.json},
+                               default=str) + "\n" for item in envelope.items)
+    with _write_lock, path.open("a", encoding="utf-8") as fh:
+        fh.write(lines)
+
+
 class FileTransport(Transport):
     """Offline: every envelope item as one JSON line. Nothing leaves the machine."""
 
@@ -90,14 +108,32 @@ class FileTransport(Transport):
         path.parent.mkdir(parents=True, exist_ok=True)
 
     def capture_envelope(self, envelope: Any) -> None:
-        with self.path.open("a", encoding="utf-8") as fh:
-            for item in envelope.items:
-                payload = item.payload.json
-                fh.write(json.dumps({"type": item.headers.get("type"), "payload": payload},
-                                    default=str) + "\n")
+        append_envelope(self.path, envelope)
 
     def flush(self, timeout: float, callback: Any = None) -> None:
         return None
+
+
+def tee_transport(path: Path) -> type[HttpTransport]:
+    """The SDK's own HTTP transport, which also appends every envelope to ``path`` before
+    sending it. A failed local write is reported once and never stops the send: the copy
+    is for the site, Sentry is the record."""
+
+    class TeeTransport(HttpTransport):
+        envelopes = path
+        _warned = False
+
+        def capture_envelope(self, envelope: Any) -> None:
+            try:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                append_envelope(path, envelope)
+            except (OSError, TypeError, ValueError) as exc:
+                if not TeeTransport._warned:
+                    TeeTransport._warned = True
+                    print(f"local copy of the spans failed ({path}): {exc}", file=sys.stderr)
+            super().capture_envelope(envelope)
+
+    return TeeTransport
 
 
 def existing_runs(log: Path, release: str) -> int:
@@ -153,7 +189,7 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
 class Target:
     """Where a collection's telemetry and local state go."""
     dsn: str
-    transport: Transport | None        # None = the SDK's real HTTP transport
+    transport: Transport | type[Transport]  # offline: a file; otherwise HTTP plus a local copy
     environment: str
     out: Path
     release: str
@@ -181,23 +217,26 @@ def resolve_target(args: argparse.Namespace) -> Target | str:
     main_dsn = (os.environ.get("SENTRY_DSN") or "").strip()
     try:
         if args.offline and args.send:
-            return Target(_wiring_dsn(main_dsn, "--send"), None, "wiring",
-                          ROOT / "out" / "wiring", f"{AGENT_NAME}-wiring@{args.release}")
+            out = ROOT / "out" / "wiring"
+            return Target(_wiring_dsn(main_dsn, "--send"), tee_transport(out / ENVELOPES),
+                          "wiring", out, f"{AGENT_NAME}-wiring@{args.release}")
         if args.fake_github:
-            return Target(_wiring_dsn(main_dsn, "--fake-github"), None, "wiring-llm",
-                          ROOT / "out" / "wiring-llm", f"{AGENT_NAME}-wiring-llm@{args.release}")
+            out = ROOT / "out" / "wiring-llm"
+            return Target(_wiring_dsn(main_dsn, "--fake-github"), tee_transport(out / ENVELOPES),
+                          "wiring-llm", out, f"{AGENT_NAME}-wiring-llm@{args.release}")
     except _Refused as exc:
         return str(exc)
     if args.offline:
         out = ROOT / "out" / "offline"
         return Target(main_dsn or "https://offline@o0.ingest.sentry.io/0",
-                      FileTransport(out / "envelopes.jsonl"), "offline", out,
+                      FileTransport(out / ENVELOPES), "offline", out,
                       f"{AGENT_NAME}@{args.release}")
     if not main_dsn:
         return "SENTRY_DSN is not set (environment or .env). Use --offline for a wiring check."
     out = ROOT / (args.out or "out")             # an absolute --out replaces ROOT
-    return Target(main_dsn, None, os.environ.get("SENTRY_ENVIRONMENT", "challenge"),
-                  out, f"{AGENT_NAME}@{args.release}")
+    return Target(main_dsn, tee_transport(out / ENVELOPES),
+                  os.environ.get("SENTRY_ENVIRONMENT", "challenge"), out,
+                  f"{AGENT_NAME}@{args.release}")
 
 
 def main(argv: Sequence[str] | None = None) -> int:
