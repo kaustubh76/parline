@@ -11,7 +11,9 @@ One table of PASS / WARN / FAIL rows; exit 0 only when nothing FAILs. Checks:
   every question's repository resolves: release questions to a tag the grader can match;
 * model: the OpenRouter key is valid, unexpired and has credit left; the model has hosts;
 * Sentry (via the authenticated ``sentry`` CLI): both alerts exist, are enabled and are
-  scoped to the environment; the dashboard is filtered to it;
+  scoped to the environment; the dashboard is filtered to it; no Parline issue is left from
+  earlier runs (issues group by agent, task and cause, not by environment, so the
+  collection's events would join a pilot's issue and its screenshots would mix the two);
 * local state: whether the pilot's and the collection's run logs already hold runs.
 
 The project defaults to ``SENTRY_PROJECT``, else ``<SENTRY_ORG>/parline``. Nothing here
@@ -154,6 +156,7 @@ def model_rows(provider: str, model: str, key: tuple[int | None, Mapping[str, An
 
 
 ALERTS = ("Parline: Spend Regression", "Parline: blind spend burst")
+LOGGER = "parline"                      # every issue Parline raises (detect/issues.py)
 
 
 def sentry_rows(project: str, alerts: Sequence[Mapping[str, Any]],
@@ -181,6 +184,19 @@ def sentry_rows(project: str, alerts: Sequence[Mapping[str, Any]],
                         "; ".join(dashboard_problems) or
                         f"9 widgets, environment {ENVIRONMENT}"))
     return rows
+
+
+def issue_rows(project: str, issues: Sequence[Mapping[str, Any]]) -> list[Row]:
+    """``issues``: the project's Parline issues (``logger:parline``), from ``sentry issue list``.
+    Any of them predates the collection: delete them before ``make collect``."""
+    if not issues:
+        return [Row("sentry", "issues", "PASS", "no Parline issues yet: the collection's issues "
+                    "will hold only its own events")]
+    listed = ", ".join(f"{i.get('shortId')} ({i.get('count')} events)" for i in issues[:6])
+    more = f" and {len(issues) - 6} more" if len(issues) > 6 else ""
+    return [Row("sentry", "issues", "WARN", f"{len(issues)} from earlier runs in {project}: "
+                f"{listed}{more}. Issues group by agent, task and cause, not environment, so the "
+                "collection's events would join them: delete them before make collect")]
 
 
 def local_rows(logs: Mapping[str, Mapping[str, int]],
@@ -269,9 +285,12 @@ def sentry_checks(cli_factory: Callable[[], SentryCli], project: str | None) -> 
         found = sentry_dashboard.find(cli, project, sentry_dashboard.TITLE)
         problems = (None if found is None else
                     sentry_dashboard.verify(cli, project, str(found.get("id")), ENVIRONMENT))
+        listing = cli.json("issue", "list", project, "--query", f"logger:{LOGGER}",
+                           "--fields", "shortId,title,count,firstSeen", "--limit", "100")
     except CliError as exc:
         return [Row("sentry", "cli", "FAIL", f"{exc}"[:160])]
-    return sentry_rows(project, alerts, problems)
+    issues = listing.get("data", []) if isinstance(listing, dict) else []
+    return sentry_rows(project, alerts, problems) + issue_rows(project, issues)
 
 
 FOLDERS = {"PILOT": "out/pilot", "COLLECT": "out"}         # the Makefile's defaults

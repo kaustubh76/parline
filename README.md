@@ -185,6 +185,12 @@ window, so earlier runs in the same environment don't count.
 `make evidence OUT=… TAG=…` copies a run's log, state, statement and host scorecard to
 `evidence/<TAG>-<date>/`.
 
+Sentry groups Parline's issues by agent, task and cause, not by environment, so the
+collection's events would join an issue the pilot opened, and the write-up's issue screenshots
+would mix the two. `make preflight` names every Parline issue already in the project (a WARN).
+Delete them before `make collect`, in Sentry or with
+`sentry api --method DELETE /api/0/organizations/<org>/issues/<id>/`.
+
 The agent sends no `sentry-trace` or `baggage` headers to GitHub or the model provider
 (`trace_propagation_targets=[]`). Their requests still appear as `http.client` spans.
 

@@ -180,6 +180,8 @@ def test_model_checks_against_a_mock():
 
 
 class FakeCli:
+    issues: list = []
+
     def __init__(self, fail=False):
         self.fail = fail
 
@@ -196,6 +198,9 @@ class FakeCli:
             return [{"id": "11", "title": "Parline: agent spend quality"}]
         if args[:2] == ("project", "view"):
             return [{"id": "7"}]
+        if args[:2] == ("issue", "list"):
+            assert "logger:parline" in args
+            return {"data": self.issues, "hasMore": False}
         raise AssertionError(args)
 
     def api(self, path, method="GET", data=None):
@@ -205,7 +210,25 @@ class FakeCli:
 
 def test_sentry_checks_with_the_existing_helpers():
     rows = pf.sentry_checks(FakeCli, "o/p")
-    assert [r.status for r in rows] == ["PASS", "PASS", "PASS"]
+    assert [r.status for r in rows] == ["PASS", "PASS", "PASS", "PASS"]
+
+
+def test_issues_left_from_earlier_runs_are_named_before_the_collection(monkeypatch):
+    """The collection's issues must hold only its own events: issues group by agent, task and
+    cause (never environment), so a pilot's issue would absorb them."""
+    left = [{"shortId": "PARLINE-2", "count": "12", "title": "blind spend"},
+            {"shortId": "PARLINE-1", "count": "1", "title": "spike"}]
+    monkeypatch.setattr(FakeCli, "issues", left)
+    row = pf.sentry_checks(FakeCli, "o/p")[-1]
+    assert row.status == "WARN" and row.check == "issues"
+    assert "PARLINE-2 (12 events), PARLINE-1 (1 events)" in row.detail
+    assert "delete them before make collect" in row.detail
+
+
+def test_many_issues_are_summarised():
+    many = [{"shortId": f"P-{i}", "count": "1"} for i in range(9)]
+    [row] = pf.issue_rows("o/p", many)
+    assert "P-5" in row.detail and "P-6" not in row.detail and "and 3 more" in row.detail
 
 
 def test_sentry_checks_report_cli_and_project_problems():
