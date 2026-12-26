@@ -64,6 +64,17 @@ plain OpenAI integration is in the test suite
 ([`tests/integration/test_openai_integration.py`](tests/integration/test_openai_integration.py)).
 The OpenAI Agents SDK runs are pinned in the tests by the exact values the integration wrote.
 
+The Agents SDK path was also run live (2026-12-26, parline installed from GitHub, openai-agents
+0.30). [`tools/integration_check.py`](tools/integration_check.py) sends a real model (OpenRouter)
+through the integration and Parline to a separate Sentry project. It then reads the spans and
+issues back and checks them against what the hook concluded. All 27 checks passed:
+- a 404 body behind a span marked ok was read as a hidden failure, and its run as blind spend,
+  with the issue;
+- a triage agent's handoff ended `=>handoff`, not as a failure;
+- the market cost on every model span in Sentry matched the hook's to the 9th decimal;
+- no billed cost arrived (#8497).
+It refuses to send anywhere but the wiring project.
+
 | | OpenAI integration (openai 3.76) | OpenAI Agents SDK integration (0.30) |
 |---|---|---|
 | model calls priced at the market (`parline.cost.mid`, `.best`) | yes | yes |
