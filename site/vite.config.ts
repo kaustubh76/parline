@@ -114,6 +114,9 @@ export default defineConfig(({ mode }) => {
       setupFiles: ["./src/test/setup.ts"],
       include: ["src/**/*.test.{ts,tsx}"],
       css: false,
+      // jsdom renders plus axe scans take 1-2 s alone and run ~2.5x slower on a shared CI
+      // box, past vitest's 5 s default; a hung test still fails, at 20 s.
+      testTimeout: 20_000,
     },
   };
 });
