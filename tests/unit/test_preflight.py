@@ -168,15 +168,40 @@ def test_github_checks_against_a_mock():
     assert TOKEN not in pf.render(rows)                                        # ...never shown
 
 
-def test_model_checks_against_a_mock():
+def _model_api(bought, used):
     def handler(request):
         if request.url.path.endswith("/key"):
-            return httpx.Response(200, json={"data": {"limit_remaining": 4.97}})
+            return httpx.Response(200, json={"data": {"limit_remaining": 4.91}})
+        if request.url.path.endswith("/credits"):
+            return httpx.Response(200, json={"data": {"total_credits": bought, "total_usage": used}})
         return httpx.Response(200, json={"data": {"endpoints": [{}] * 24}})
+    return httpx.Client(transport=httpx.MockTransport(handler))
 
-    client = httpx.Client(transport=httpx.MockTransport(handler))
-    rows = pf.model_checks(client, ENV, NOW)
-    assert [r.status for r in rows] == ["PASS", "PASS"] and LLM_KEY not in pf.render(rows)
+
+def test_model_checks_against_a_mock():
+    rows = pf.model_checks(_model_api(10.0, 0.09), ENV, NOW)
+    assert [r.status for r in rows] == ["PASS", "PASS", "PASS"] and LLM_KEY not in pf.render(rows)
+    assert status(rows, "account") == "PASS"
+
+
+def test_a_key_limit_is_not_credit():
+    """2026-12-26: the key said $4.91 left under its $5 limit while the account had bought
+    nothing (free tier, $0.09 used); the model refused calls with HTTP 402. Pre-flight must
+    fail on the account, whatever the key's limit says."""
+    rows = pf.model_checks(_model_api(0, 0.088), ENV, NOW)
+    assert status(rows, "key") == "PASS" and status(rows, "account") == "FAIL"
+    detail = next(r.detail for r in rows if r.check == "account")
+    assert "$-0.09 of credit (bought $0.00, used $0.09)" in detail and "402" in detail
+
+
+@pytest.mark.parametrize("credits, verdict", [
+    ((200, {"total_credits": 0.5, "total_usage": 0.1}), "WARN"),     # under the spec 8.6 budget
+    ((200, {"total_credits": 5, "total_usage": 0.1}), "PASS"),
+    ((403, {}), "WARN"),                                             # unreadable: say so
+    ((200, {"total_credits": None}), "WARN"),
+])
+def test_account_credit(credits, verdict):
+    assert pf.account_row(*credits).status == verdict
 
 
 class FakeCli:

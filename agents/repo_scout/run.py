@@ -88,6 +88,9 @@ def load_dotenv(path: Path) -> None:
 
 
 ENVELOPES = "envelopes.jsonl"
+# The provider refused for the account's sake (no credit, bad or revoked key): every later
+# run would fail the same way and be logged as the agent's crash. Stop at the first one.
+ACCOUNT_REFUSALS = ("HTTP401", "HTTP402", "HTTP403")
 _write_lock = threading.Lock()      # spans and Parline's issue events arrive from several threads
 
 
@@ -309,6 +312,7 @@ def main(argv: Sequence[str] | None = None) -> int:
           f"{'live' if args.live_prices else 'snapshot'}")
 
     done = errors = 0
+    refused: str | None = None
     started = time.time()
     try:
         for i, q in enumerate(questions):
@@ -322,6 +326,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             done += 1
             errors += result.error is not None
             print(_summary(index, q.qid, result, hook))
+            if result.error and result.error.split(":", 1)[0] in ACCOUNT_REFUSALS:
+                refused = result.error
+                break
     except KeyboardInterrupt:
         print(f"\ninterrupted after {done} runs. Resume with: "
               f"--offset {args.offset + done} --append", file=sys.stderr)
@@ -337,6 +344,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     # infrastructure, labelled (spec 14.6): connections that had to be reopened
     print(f"network: {tools.connect_retries} connection retries (GitHub), "
           f"{getattr(llm, 'connect_retries', 0)} (model)")
+    if refused is not None:
+        print(f"\nstopped: the model provider refused the call ({refused[:200]}). That is the "
+              f"account (credit or key), not the agent; run {done} is in the log as a provider "
+              "crash. Fix the account (make preflight shows its credit), then run again in a "
+              "fresh folder.", file=sys.stderr)
+        return 1
     return 0 if done == runs else 130
 
 

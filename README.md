@@ -214,6 +214,11 @@ with `network: N connection retries (GitHub), M (model)` (spec 14.6). This was n
 2026-12-22, 20–30% of connections from the collection machine to `api.github.com` never
 opened.
 
+A refusal on the account's side (HTTP 401, 402 or 403 from the model provider: a bad key, or
+no credit) stops the collection at the first run it hits, because every later run would fail
+the same way and be logged as the agent's crash. `make preflight` reads the OpenRouter
+account's credit (bought minus used). A key's spending limit is not money.
+
 **End-to-end test in real Sentry without an LLM or GitHub key.** Put a *separate* project's
 DSN in `SENTRY_DSN_WIRING`, then:
 

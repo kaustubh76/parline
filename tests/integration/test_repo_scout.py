@@ -552,3 +552,57 @@ def test_a_fake_github_run_keeps_its_spans_next_to_its_run_log(sandbox, monkeypa
     assert len(agent) == 1 and "parline.verdict" in agent[0]["attributes"]
     assert {x["attributes"]["sentry.environment"]["value"] for x in spans} == {"wiring-llm"}
     assert sum(len(e.items) for e in sent) == len(rows)            # the copy is exactly what was sent
+
+
+@pytest.mark.parametrize("code", ["HTTP402", "HTTP401", "HTTP403"])
+def test_an_account_refusal_stops_the_collection_at_once(sandbox, monkeypatch, sent, capsys, code):
+    """Out of credit (402) or a bad key (401/403), every later run would fail the same way and
+    be logged as the agent's crash. The runner stops after the first and says why."""
+    import httpx
+
+    from agents.repo_scout.llm import LLMError
+    monkeypatch.setenv("SENTRY_DSN", MAIN)
+    monkeypatch.setenv("SENTRY_DSN_WIRING", WIRING)
+
+    class Refusing(Scripted):
+        def __init__(self):
+            super().__init__([LLMError(code, f"model endpoint returned {code[4:]}: "
+                                             "This request requires more credits")] * 5,
+                             provider="openrouter")
+
+        def close(self):
+            pass
+
+    real = run_mod.offline.github_transport()
+    monkeypatch.setattr(run_mod, "OpenAICompatible", Refusing)
+    monkeypatch.setattr(run_mod.offline, "github_transport",
+                        lambda: httpx.MockTransport(real.handle_request))
+    assert run_mod.main(["--release", "v3", "--fake-github", "--runs", "5"]) == 1
+    rows = (sandbox / "out" / "wiring-llm" / "runs.jsonl").read_text().splitlines()
+    assert len(rows) == 1                                    # not five crashes
+    err = capsys.readouterr().err
+    assert "refused the call" in err and code in err and "not the agent" in err
+
+
+def test_other_model_errors_do_not_stop_the_collection(sandbox, monkeypatch, sent):
+    """A 500 or a malformed body is one run's crash, kept and labelled (spec 8): carry on."""
+    import httpx
+
+    from agents.repo_scout.llm import LLMError
+    monkeypatch.setenv("SENTRY_DSN", MAIN)
+    monkeypatch.setenv("SENTRY_DSN_WIRING", WIRING)
+
+    class Flaky(Scripted):
+        def __init__(self):
+            super().__init__([LLMError("HTTP500", "model endpoint returned 500")] * 3,
+                             provider="openrouter")
+
+        def close(self):
+            pass
+
+    real = run_mod.offline.github_transport()
+    monkeypatch.setattr(run_mod, "OpenAICompatible", Flaky)
+    monkeypatch.setattr(run_mod.offline, "github_transport",
+                        lambda: httpx.MockTransport(real.handle_request))
+    assert run_mod.main(["--release", "v3", "--fake-github", "--runs", "3"]) == 0
+    assert len((sandbox / "out" / "wiring-llm" / "runs.jsonl").read_text().splitlines()) == 3

@@ -9,7 +9,9 @@ One table of PASS / WARN / FAIL rows; exit 0 only when nothing FAILs. Checks:
 * GitHub: the token is accepted (5,000 requests/h, 30 searches/min), the API is reachable
   (10 single-attempt probes of the free ``/rate_limit``; drops are reported as a rate), and
   every question's repository resolves: release questions to a tag the grader can match;
-* model: the OpenRouter key is valid, unexpired and has credit left; the model has hosts;
+* model: the OpenRouter key is valid and unexpired; the account has credit (bought minus
+  used: a key's spending limit is not money, and out of credit the provider refuses calls
+  with HTTP 402 mid-run); the model has hosts;
 * Sentry (via the authenticated ``sentry`` CLI): both alerts exist, are enabled and are
   scoped to the environment; the dashboard is filtered to it; no Parline issue is left from
   earlier runs (issues group by agent, task and cause, not by environment, so the
@@ -125,8 +127,27 @@ def truth_rows(tags: Mapping[str, str | None], exists: Mapping[str, bool]) -> li
     return rows
 
 
+def account_row(status: int | None, data: Mapping[str, Any]) -> Row:
+    """OpenRouter's ``/credits``: what the account bought and used. The balance is what pays
+    for calls; a key's ``limit_remaining`` only caps what that key may spend of it."""
+    bought, used = data.get("total_credits"), data.get("total_usage")
+    if status != 200 or not isinstance(bought, (int, float)) or not isinstance(used, (int, float)):
+        return Row("model", "account", "WARN", f"could not read the account's credit (HTTP {status})")
+    balance = bought - used
+    detail = f"${balance:.2f} of credit (bought ${bought:.2f}, used ${used:.2f})"
+    if balance < 0.10:
+        return Row("model", "account", "FAIL", detail + ": the key's limit is not money. Add "
+                   "credit at openrouter.ai/settings/credits; without it the provider refuses "
+                   "calls (HTTP 402) and the runner stops")
+    if balance < BUDGET_USD:
+        return Row("model", "account", "WARN", detail + f"; the pilot and collection may need "
+                   f"up to ${BUDGET_USD:.2f} (spec 8.6)")
+    return Row("model", "account", "PASS", detail)
+
+
 def model_rows(provider: str, model: str, key: tuple[int | None, Mapping[str, Any]],
-               endpoints: tuple[int | None, Mapping[str, Any]], now_iso: str) -> list[Row]:
+               endpoints: tuple[int | None, Mapping[str, Any]], now_iso: str,
+               credits: tuple[int | None, Mapping[str, Any]] | None = None) -> list[Row]:
     rows = []
     if provider != "openrouter":
         rows.append(Row("model", "provider", "WARN", f"{provider or 'unset'}: billed cost and "
@@ -142,12 +163,14 @@ def model_rows(provider: str, model: str, key: tuple[int | None, Mapping[str, An
             rows.append(Row("model", "key", "WARN", f"${remaining:.2f} left; the pilot and "
                             f"collection may need up to ${BUDGET_USD:.2f} (spec 8.6)"))
         else:
-            left = "no limit" if remaining is None else f"${remaining:.2f} left"
+            left = "no limit" if remaining is None else f"${remaining:.2f} left under its limit"
             rows.append(Row("model", "key", "PASS", f"valid, {left}"))
     elif status in (401, 403):
         rows.append(Row("model", "key", "FAIL", f"rejected ({status})"))
     elif provider == "openrouter":
         rows.append(Row("model", "key", "FAIL", f"could not check (HTTP {status})"))
+    if credits is not None:
+        rows.append(account_row(*credits))
     status, data = endpoints
     hosts = len(data.get("endpoints") or []) if status == 200 else 0
     rows.append(Row("model", model, "PASS" if hosts else "FAIL",
@@ -270,9 +293,12 @@ def model_checks(client: httpx.Client, env: Mapping[str, str], now_iso: str) -> 
         return [Row("model", "endpoint", "FAIL", "LLM_BASE_URL and LLM_MODEL must be set")]
     key = (_get(client, f"{base}/key") if provider == "openrouter" and env.get("LLM_API_KEY")
            else (None, {}))
+    funds = (_get(client, f"{base}/credits") if provider == "openrouter" and env.get("LLM_API_KEY")
+             else None)
     status, body = _get(client, f"{base}/models/{model}/endpoints")
     return model_rows(provider, model, (key[0], key[1].get("data") or {}),
-                      (status, body.get("data") or {}), now_iso)
+                      (status, body.get("data") or {}), now_iso,
+                      None if funds is None else (funds[0], funds[1].get("data") or {}))
 
 
 def sentry_checks(cli_factory: Callable[[], SentryCli], project: str | None) -> list[Row]:
