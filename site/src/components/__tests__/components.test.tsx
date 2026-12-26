@@ -131,5 +131,5 @@ describe("accessibility", () => {
     const { container } = wrap(<KitchenSink />);
     const results = await axe(container, { rules: { "color-contrast": { enabled: false } } });
     expect(results.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
-  });
+  }, 20_000); // axe over every component: ~1.5 s alone, past the 5 s default on a loaded CI box
 });
