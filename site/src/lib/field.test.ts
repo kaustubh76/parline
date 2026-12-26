@@ -19,13 +19,23 @@ const close = (a: number | null, b: number | null) => {
 const scaleKey = (k: number) => (Number.isInteger(k) ? k.toFixed(1) : String(k));
 
 describe("the hero's field of runs", () => {
-  it("decodes 120 runs and the par ParBook computed from the clean ones", () => {
-    expect(FIELD.runs).toHaveLength(120);
+  it("decodes every run its golden covers, with a firm par", () => {
+    expect(FIELD.runs.length).toBeGreaterThan(0);
+    expect(FIELD.runs).toHaveLength(golden.expected.length);
     expect(FIELD.par.cost).toBe(golden.par_cost);
-    expect(FIELD.par.n).toBe(FIELD.runs.filter((r) => r.kind === "clean").length);
     expect(FIELD.par.lo).toBeLessThanOrEqual(FIELD.par.cost);
     expect(FIELD.par.hi).toBeGreaterThanOrEqual(FIELD.par.cost);
-    expect(FIELD.source.kind).toBe("synthetic");
+    expect(["synthetic", "real"]).toContain(FIELD.source.kind);
+  });
+
+  it.runIf(FIELD.source.kind === "synthetic")("generated: 120 runs, par a ParBook over the clean ones", () => {
+    expect(FIELD.runs).toHaveLength(120);
+    expect(FIELD.par.n).toBe(FIELD.runs.filter((r) => r.kind === "clean").length);
+  });
+
+  it.runIf(FIELD.source.kind === "real")("real: the badge counts exactly the runs shown", () => {
+    expect(FIELD.source.runs).toBe(FIELD.runs.length);
+    expect(FIELD.source.environment).toBe("challenge");
   });
 
   for (const k of golden.scales) {

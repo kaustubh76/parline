@@ -29,10 +29,9 @@ def _load(name: str) -> dict:
     return json.loads((_DATA / name).read_text("utf-8"))
 
 
-@pytest.mark.parametrize("name", sorted(sd.DETERMINISTIC))
+@pytest.mark.parametrize("name", sorted(sd.CHECKED))
 def test_committed_file_matches_a_fresh_export(name: str) -> None:
-    fresh = json.loads(sd.dumps(sd.DETERMINISTIC[name]()))
-    assert sd.close(_load(name), fresh), f"{name} is stale: run `npm run data` in site/"
+    assert sd.close(_load(name), sd.expected(name)), f"{name} is stale: run `npm run data` in site/"
 
 
 def test_appendix_a_is_the_spec_worked_example() -> None:
@@ -171,3 +170,112 @@ def test_site_cites_only_tests_that_exist() -> None:
     for path, name in cited:
         text = (sd.ROOT / path).read_text(encoding="utf-8")
         assert re.search(rf"^def {name}\(", text, re.M), f"{path}::{name} is cited but does not exist"
+
+
+# ------------------------------------------------- the site from a run folder (--from DIR)
+@pytest.fixture(scope="module")
+def run_folder(tmp_path_factory):
+    """A real run folder, as the runner writes it: runs.jsonl, envelopes.jsonl, par.json.
+    (The offline runner: the same files a sending run keeps, environment "offline".)"""
+    import sentry_sdk
+
+    from agents.repo_scout import run as run_mod
+    root = tmp_path_factory.mktemp("runner")
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(run_mod, "ROOT", root)
+        mp.delenv("SENTRY_DSN", raising=False)
+        for release in ("v1", "v3"):
+            assert run_mod.main(["--release", release, "--offline", "--rounds", "1"]) == 0
+    sentry_sdk.flush()
+    sentry_sdk.init(dsn=None)
+    return root / "out" / "offline"
+
+
+def _as_environment(src: Path, dst: Path, env: str) -> Path:
+    """The same runs, as if sent from another environment."""
+    dst.mkdir(parents=True)
+    (dst / "par.json").write_text((src / "par.json").read_text())
+    rows = [json.loads(x) for x in (src / "runs.jsonl").read_text().splitlines()]
+    (dst / "runs.jsonl").write_text("".join(json.dumps({**r, "environment": env}) + "\n" for r in rows))
+    lines = []
+    for line in (src / "envelopes.jsonl").read_text().splitlines():
+        row = json.loads(line)
+        if row["type"] == "span":
+            for item in row["payload"]["items"]:
+                item["attributes"]["sentry.environment"]["value"] = env
+        lines.append(json.dumps(row) + "\n")
+    (dst / "envelopes.jsonl").write_text("".join(lines))
+    return dst
+
+
+def _agent_spans(envelopes: Path) -> list[dict]:
+    return sorted((s for spans in sd.spans_by_trace(envelopes).values() for s in spans
+                   if s["attributes"]["sentry.op"]["value"] == "gen_ai.invoke_agent"),
+                  key=lambda s: s["start_timestamp"])
+
+
+def test_a_run_folder_gives_the_hero_every_run_as_its_spans_recorded(run_folder) -> None:
+    field = sd.runs_field_from(run_folder / "envelopes.jsonl", run_folder / "par.json")
+    agents = _agent_spans(run_folder / "envelopes.jsonl")
+    assert field["source"]["kind"] == "synthetic" and field["source"]["runs"] == len(agents) == 24
+    assert len(field["runs"]) == 24 and {r["kind"] for r in field["runs"]} <= set(sd.KIND_OF_CAUSE.values()) | {"clean"}
+    # nothing lost on the way: each run's cost, re-built from its steps, is what the hook wrote
+    for agent, run in zip(agents, sd.decode_field(field), strict=True):
+        want = agent["attributes"].get("parline.cost.actual", {}).get("value")
+        got = sd._expected({**run, "par": None})["cost_actual"]
+        assert (want is None and not got) or got == pytest.approx(want, abs=1e-12)
+        assert run["broken"] == (agent["attributes"]["parline.path.verdict"]["value"] == "broken")
+
+
+def test_a_challenge_folder_is_labelled_real(run_folder, tmp_path) -> None:
+    real = _as_environment(run_folder, tmp_path / "challenge", "challenge")
+    field = sd.runs_field_from(real / "envelopes.jsonl", real / "par.json")
+    demo = sd.demo(real / "envelopes.jsonl", real / "runs.jsonl")
+    assert field["source"] == {"environment": "challenge", "kind": "real",
+                               "label": "collection · real runs", "runs": 24}
+    assert sd.source_kinds(demo) == {"real"} and sd.is_real(field) and sd.is_real(demo)
+
+
+@pytest.mark.parametrize("env", ["pilot", "staging"])
+def test_a_folder_that_must_not_be_published_is_refused(run_folder, tmp_path, env) -> None:
+    folder = _as_environment(run_folder, tmp_path / env, env)
+    with pytest.raises(SystemExit):
+        sd.runs_field_from(folder / "envelopes.jsonl", folder / "par.json")
+
+
+def test_a_folder_without_a_firm_par_is_refused(run_folder, tmp_path) -> None:
+    (tmp_path / "par.json").write_text("{}")
+    with pytest.raises(SystemExit, match="no firm par"):
+        sd.runs_field_from(run_folder / "envelopes.jsonl", tmp_path / "par.json")
+
+
+def test_from_needs_every_file_of_a_run_folder(tmp_path) -> None:
+    (tmp_path / "runs.jsonl").write_text("")
+    with pytest.raises(SystemExit, match="envelopes.jsonl"):
+        sd.main(["--from", str(tmp_path), "--out", str(tmp_path / "data")])
+
+
+def test_real_data_is_never_replaced_by_scripted_data(run_folder, tmp_path, capsys) -> None:
+    out = tmp_path / "data"
+    real = _as_environment(run_folder, tmp_path / "challenge", "challenge")
+    assert sd.main(["--from", str(real), "--out", str(out)]) == 0
+    assert sd.stale(out) == []                       # a real field passes --check by its golden
+    before = {n: (out / n).read_text() for n in (sd.FIELD_FILE, sd.DEMO_FILE, sd.GOLDEN_FILE)}
+    scripted = ["--out", str(out), "--envelopes", str(run_folder / "envelopes.jsonl"),
+                "--runs", str(run_folder / "runs.jsonl")]
+    assert sd.main(scripted) == 0                    # a plain regenerate...
+    assert {n: (out / n).read_text() for n in before} == before          # ...keeps the real data
+    assert capsys.readouterr().err.count("holds real runs") == 2
+    assert sd.main([*scripted, "--allow-scripted"]) == 0
+    assert not sd.is_real(json.loads((out / sd.FIELD_FILE).read_text()))
+    assert sd.stale(out) == []
+
+
+def test_a_real_field_is_checked_by_its_golden(run_folder, tmp_path) -> None:
+    out = tmp_path / "data"
+    real = _as_environment(run_folder, tmp_path / "challenge", "challenge")
+    assert sd.main(["--from", str(real), "--out", str(out)]) == 0
+    golden = json.loads((out / sd.GOLDEN_FILE).read_text())
+    golden["par_cost"] *= 2
+    (out / sd.GOLDEN_FILE).write_text(json.dumps(golden))
+    assert sd.stale(out) == [sd.GOLDEN_FILE]

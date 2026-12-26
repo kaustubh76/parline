@@ -21,7 +21,7 @@ describe("review fixes (v2)", () => {
   it("opening the same run twice reloads it the second time", async () => {
     const user = userEvent.setup();
     wrap();
-    const plot = screen.getByRole("group", { name: /synthetic runs as bars/ });
+    const plot = screen.getByRole("group", { name: /runs as bars/ });
     plot.focus();
     await user.keyboard("{ArrowRight}{Enter}");
     const open = screen.getByRole("button", { name: "Open in the playground" });

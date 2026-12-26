@@ -7,6 +7,7 @@ import { Landing } from "../../pages/Landing";
 import { Detector } from "../Detector";
 import { Issues } from "../Issues";
 import { Statement } from "../Statement";
+import { DEMO } from "../../lib/data";
 
 const wrap = (ui: React.ReactNode) => render(<Providers>{ui}</Providers>);
 
@@ -33,32 +34,35 @@ describe("issues", () => {
 });
 
 describe("statement: run it in CI", () => {
-  it("prints the real CLI output, and a pricier release fails the gate with exit 3", async () => {
+  const SET = DEMO.statement_set;
+  const pairLabel = (r: string) => r.split("@")[1] ?? r;
+  const radio = (s: (typeof SET.statements)[number]) => `${pairLabel(s.from)} → ${pairLabel(s.to)}`;
+
+  it("prints each comparison's real CLI output and exits with the CLI's own code", async () => {
     const user = userEvent.setup();
     wrap(<Statement />);
-    await user.click(screen.getByRole("button", { name: "Run in CI" }));
-    await user.click(screen.getByRole("button", { name: "Skip" }));
-    const out = screen.getByLabelText(/^Statement repo-scout@v1 to repo-scout@v2/);
-    expect(out).toHaveTextContent("PARLINE STATEMENT repo-scout repo-scout@v1 → repo-scout@v2"); // whitespace is normalised
-    expect(out).toHaveTextContent("GATE: spend per success rose by at least +112% (90% lower bound) > +15%");
-    expect(out).toHaveTextContent("exit 3");
-    expect(screen.getByText("CI failed: parline statement exited 3; deploy blocked.")).toBeInTheDocument();
-    expect(screen.getByText(/--from repo-scout@v1 --to repo-scout@v2 --fail-above 0\.15$/)).toBeInTheDocument();
-    expect(screen.getAllByText(/scripted demo · synthetic numbers/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(SET.source.label, { exact: false }).length).toBeGreaterThan(0);
+    for (const s of SET.statements) {
+      await user.click(screen.getByRole("radio", { name: radio(s) }));
+      expect(screen.getByText(new RegExp(`--from ${s.from} --to ${s.to} --fail-above 0\\.15$`))).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Run in CI" }));
+      await user.click(screen.getByRole("button", { name: "Skip" }));
+      const out = screen.getByLabelText(new RegExp(`^Statement ${s.from} to ${s.to}`));
+      expect(out).toHaveTextContent(`PARLINE STATEMENT repo-scout ${s.from} → ${s.to}`); // whitespace is normalised
+      expect(out).toHaveTextContent(`exit ${s.gate.exit}`);
+      if (s.gate.stderr) expect(out).toHaveTextContent(s.gate.stderr);
+      expect(screen.getByText(s.gate.exit === 3 ? "CI failed: parline statement exited 3; deploy blocked." : "CI passed: deployed.")).toBeInTheDocument();
+    }
   });
 
-  it("a cheaper release passes, and without the gate even the pricier one ships", async () => {
+  it("without the gate, every comparison ships", async () => {
     const user = userEvent.setup();
     wrap(<Statement />);
-    await user.click(screen.getByRole("radio", { name: "v1 → v3" }));
-    await user.click(screen.getByRole("button", { name: "Run in CI" }));
-    await user.click(screen.getByRole("button", { name: "Skip" }));
-    expect(screen.getByLabelText(/^Statement repo-scout@v1 to repo-scout@v3/)).toHaveTextContent("exit 0");
-    expect(screen.getByText("CI passed: deployed.")).toBeInTheDocument();
-
-    await user.click(screen.getByRole("radio", { name: "v1 → v2" }));
+    const s = SET.statements.find((x) => x.gate.exit === 3) ?? SET.statements[0];
+    if (!s) throw new Error("demo.json has no statements");
+    await user.click(screen.getByRole("radio", { name: radio(s) }));
     await user.click(screen.getByRole("switch", { name: "Gate with --fail-above 0.15" }));
-    expect(screen.getByText(/--from repo-scout@v1 --to repo-scout@v2$/)).toBeInTheDocument(); // no gate flag
+    expect(screen.getByText(new RegExp(`--from ${s.from} --to ${s.to}$`))).toBeInTheDocument(); // no gate flag
     await user.click(screen.getByRole("button", { name: "Run in CI" }));
     await user.click(screen.getByRole("button", { name: "Skip" }));
     expect(screen.getByText("CI passed: deployed.")).toBeInTheDocument();

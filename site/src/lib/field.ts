@@ -1,5 +1,6 @@
 /**
- * The hero's field of runs: synthetic runs (tools/site_data.py, runs_field.json) whose
+ * The hero's field of runs (tools/site_data.py, runs_field.json: generated, or with --from a
+ * collection's real runs, as source.kind says) whose
  * ledgers the browser re-computes at whatever par the user drags to, with the same
  * buildLedger that ledger_golden.json proves equal to the Python. runs_field_golden.json
  * proves it again on these very runs, at 0.6x, 1x and 1.6x par (field.test.ts).
@@ -46,7 +47,7 @@ export interface Field {
   runs: FieldRun[];
 }
 
-type RawStep = ["c", number, number | null] | ["t", number, string];
+type RawStep = ["c", number | null, number | null] | ["t", number, string];   // mid null: unpriced
 interface RawField {
   source: DataSource;
   par: { cost: number; lo: number; hi: number; calls: number; duration_s: number; n: number };

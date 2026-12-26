@@ -15,7 +15,8 @@ import { useMedia } from "../../lib/useMedia";
 import "./ParField.css";
 
 /*
- * Drag the par line. 120 synthetic runs stand as bars, sorted by what they cost; the line is
+ * Drag the par line. The field's runs (the collection's real runs, or generated ones before
+ * it exists: FIELD.source says which) stand as bars, sorted by what they cost; the line is
  * par. Everything above it is re-judged on every move by Parline's own ledger (lib/field.ts,
  * proven equal to the Python): the part over par splits into its causes, a broken run turns
  * failure-pink top to bottom, and the counters roll. A ghost line keeps the honest par: the
@@ -27,6 +28,10 @@ const H = 420;
 const MEDIAN = FIELD.par.cost;
 const BASE_ROWS = evaluateField(MEDIAN);
 /** Run indices by what each run cost (independent of par): a skyline the par line crosses. */
+const REAL = FIELD.source.kind === "real";
+const FIELD_DETAIL = REAL
+  ? `${FIELD.runs.length} real runs from environment "${FIELD.source.environment}", each as its spans recorded it. Every ledger, verdict and issue is re-computed by Parline's own code, and par is that collection's own par book.`
+  : `${FIELD.runs.length} generated runs (tools/site_data.py). Each ledger, verdict and issue is computed by Parline's own code, and par is a ParBook over the clean runs. The runs are not measurements.`;
 const ORDER = [...BASE_ROWS].sort((a, b) => a.actual - b.actual || a.run.index - b.run.index).map((r) => r.run.index);
 const Y_MAX = Math.max(...BASE_ROWS.map((r) => r.actual)) * 1.08;
 const P_MIN = MEDIAN * 0.35;
@@ -307,7 +312,7 @@ export function ParField() {
         className={`parfield__plot${dragging ? " is-dragging" : ""}`}
         role="group"
         tabIndex={0}
-        aria-label={`${FIELD.runs.length} synthetic runs as bars, sorted by cost${narrow ? " (every other run shown)" : ""}. Left and right arrows inspect a run, Enter opens it.`}
+        aria-label={`${FIELD.runs.length} ${REAL ? "real" : "synthetic"} runs as bars, sorted by cost${narrow ? " (every other run shown)" : ""}. Left and right arrows inspect a run, Enter opens it.`}
         onPointerMove={onPlotMove}
         onPointerLeave={onPlotLeave}
         onClick={onPlotClick}
@@ -445,10 +450,7 @@ export function ParField() {
         <span className="parfield__parnote">
           Par = median of {FIELD.par.n} clean runs, 90% interval {money(FIELD.par.lo)}–{money(FIELD.par.hi)}
         </span>
-        <SourceBadge
-          source={FIELD.source}
-          detail={`${FIELD.runs.length} generated runs (tools/site_data.py). Each ledger, verdict and issue is computed by Parline's own code, and par is a ParBook over the clean runs. The runs are not measurements.`}
-        />
+        <SourceBadge source={FIELD.source} detail={FIELD_DETAIL} />
       </div>
     </div>
   );

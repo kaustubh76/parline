@@ -1,6 +1,8 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { Providers } from "../components/Providers";
+import { DEMO } from "../lib/data";
+import { FIELD } from "../lib/field";
 import { Landing } from "./Landing";
 import { Start } from "./Start";
 
@@ -13,10 +15,10 @@ describe("landing", () => {
     expect(screen.getByRole("link", { name: "Skip to content" })).toHaveAttribute("href", "#main");
   });
 
-  it("labels the hero's runs as synthetic, and the demo trace as scripted", async () => {
+  it("labels the hero's runs and the traces with where they came from", async () => {
     render(<Providers><Landing /></Providers>);
-    expect(screen.getAllByText(/synthetic runs · ledgers by Parline's own code/).length).toBeGreaterThan(0);
-    expect((await screen.findAllByText(/scripted demo · synthetic numbers/, {}, { timeout: 20_000 })).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(FIELD.source.label, { exact: false }).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText(DEMO.trace_set.source.label, { exact: false }, { timeout: 20_000 })).length).toBeGreaterThan(0);
   }, 30_000);
 
   it("the hero's par line is a keyboard slider that re-judges the runs", async () => {
@@ -29,8 +31,9 @@ describe("landing", () => {
     slider.focus();
     await user.keyboard("{PageDown}{PageDown}");
     await waitFor(() => expect(slider.getAttribute("aria-valuetext")).not.toBe(before));
-    const over = (t: string | null) => Number(/(\d+) of 120 runs over par/.exec(t ?? "")?.[1]);
-    expect(over(slider.getAttribute("aria-valuetext"))).toBeGreaterThan(over(before)); // lower par: more runs over it
+    const over = (t: string | null) => Number(new RegExp(`(\\d+) of ${FIELD.runs.length} runs over par`).exec(t ?? "")?.[1]);
+    expect(Number.isNaN(over(before))).toBe(false);
+    expect(over(slider.getAttribute("aria-valuetext"))).toBeGreaterThanOrEqual(over(before)); // lower par: never fewer over it
     expect(screen.getByRole("button", { name: "Snap to median" })).toBeInTheDocument();
   });
 });

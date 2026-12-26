@@ -84,8 +84,8 @@ numbers:          ## post numbers + story check: DIR=evidence/collection-<date> 
 	@test -n "$(DIR)" || { echo "pass DIR=<folder with runs.jsonl>, e.g. DIR=$(EVIDENCE)/collection-$(DATE)"; exit 1; }
 	$(PY) tools/post_numbers.py --evidence $(DIR) $(if $(ENV),--env $(ENV) --preview)
 
-site-data:        ## regenerate site/src/data from the Python code; RUNS=evidence/<dir>/runs.jsonl for real numbers
-	PYTHONPATH=src:. $(PY) tools/site_data.py $(if $(RUNS),--runs $(RUNS))
+site-data:        ## regenerate site/src/data from the Python code; REAL=out builds every dataset from that run folder
+	PYTHONPATH=src:. $(PY) tools/site_data.py $(if $(REAL),--from $(REAL)) $(if $(RUNS),--runs $(RUNS))
 
 site:             ## landing page + onboarding: npm ci, then typecheck, lint, tests, build into site/dist
 	cd site && npm ci && npm run check
