@@ -41,12 +41,58 @@ from the spans and the dated price snapshot. The full design is
 [`docs/PARLINE_BUILD_SPEC.md`](docs/PARLINE_BUILD_SPEC.md); decisions are in
 [`docs/adr/`](docs/adr/).
 
+## With Sentry's AI integrations
+
+An agent already instrumented by one of Sentry's integrations needs only the hook, plus a
+task label:
+
+```python
+import sentry_sdk
+from sentry_sdk.integrations.openai_agents import OpenAIAgentsIntegration
+from agents import Runner                    # the OpenAI Agents SDK
+from parline import Parline
+
+sentry_sdk.init(dsn=..., traces_sample_rate=1.0, before_send_span=Parline(),
+                integrations=[OpenAIAgentsIntegration()])
+
+sentry_sdk.set_attribute("parline.task", "release_lookup")  # reaches every span in scope
+result = await Runner.run(agent, question)
+```
+
+Two integrations were run end to end through the hook, offline, on sentry-sdk 3.1.0. The
+plain OpenAI integration is in the test suite
+([`tests/integration/test_openai_integration.py`](tests/integration/test_openai_integration.py)).
+The OpenAI Agents SDK runs are pinned in the tests by the exact values the integration wrote.
+
+| | OpenAI integration (openai 3.76) | OpenAI Agents SDK integration (0.30) |
+|---|---|---|
+| model calls priced at the market (`parline.cost.mid`, `.best`) | yes | yes |
+| tool outcomes, including a 404 body with span status ok | yes (your tool spans) | yes |
+| how the run ended: `answer`, `budget`, `silent`, `handoff` | yes | yes |
+| par, the shortfall ledger, and the three kinds of issue | yes (your agent span) | yes |
+| what you actually paid (`parline.cost.paid`) and which host served the call | no | no |
+
+**What you actually paid.** Neither integration keeps OpenRouter's billed `usage.cost` or
+its `provider` field (the host that served the call), so with them Parline reports the
+market price only.
+[getsentry/sentry-python#8497](https://github.com/getsentry/sentry-python/issues/8497) asks
+for both. Apps that create their own model spans can set `parline.billed_usd` and
+`parline.served_by`, as the demo agent does.
+
+**Handoffs.** Each agent's part of a handoff is its own run. A router whose last call is a
+handoff tool (`transfer_to_*`, configurable as `handoff_prefixes`) ends `=>handoff` rather
+than "ran out of steps", and learns its own par.
+
+**Other integrations.** LangChain, LiteLLM and Google GenAI write the reply to the same
+attributes as OpenAI. Anthropic and Pydantic AI write `gen_ai.output.messages`, which
+Parline has always read. Both were checked against the SDK's source, not run end to end.
+
 ## Quick start
 
 ```bash
 python3 -m venv .venv && . .venv/bin/activate     # Python 3.10+
 make setup                                         # editable install + dev tools
-make test                                          # 2,503 tests, no network
+make test                                          # 2,556 tests, no network
 make offline                                       # demo agent, scripted model + fake GitHub
 python -m parline.report.cli statement --jsonl out/offline/runs.jsonl \
        --from repo-scout@v1 --to repo-scout@v3     # synthetic numbers: wiring check only
@@ -284,6 +330,8 @@ prototype/        the earlier prototype (prior work, not packaged)
 - State is per process; a run split across processes is judged on this process's spans.
 - Outcome classification is rule-based; domain-specific "empty" needs a custom classifier.
 - Parline observes and reports; it does not stop runs.
+- With Sentry's OpenAI and OpenAI Agents integrations, the cost is the market price only:
+  the spans carry no billed cost or serving host (sentry-python#8497).
 
 ## Prior work and credits
 

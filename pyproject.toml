@@ -13,7 +13,8 @@ Homepage = "https://parline-xi.vercel.app"
 Repository = "https://github.com/kaustubh76/parline"
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.10"]
+# openai: the end-to-end test through sentry-sdk's own OpenAIIntegration
+dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.10", "openai>=1.0"]
 
 [project.scripts]
 parline = "parline.report.cli:main"
