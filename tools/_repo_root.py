@@ -1,5 +1,5 @@
 """Put the repository root on ``sys.path``, so a tool run as ``python tools/x.py`` can
-import the demo agent (``agents.repo_scout``), which the wheel does not ship.
+import Repo Scout (``agents.repo_scout``), which the wheel does not ship.
 
 Import it before any ``agents`` import: ``import _repo_root  # noqa: F401``.
 """

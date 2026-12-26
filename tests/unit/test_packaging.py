@@ -1,4 +1,4 @@
-"""The wheel ships the library only, and the repo tools still find the demo agent.
+"""The wheel ships the library only, and the repo tools still find Repo Scout.
 
 A top-level ``agents`` package in the wheel overwrote the OpenAI Agents SDK (it installs
 under the same name): ``from agents import Agent`` failed after ``pip install parline``.

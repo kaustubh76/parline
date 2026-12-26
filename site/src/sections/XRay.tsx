@@ -13,7 +13,7 @@ import { useTilt } from "../motion/useTilt";
 import "./XRay.css";
 
 /*
- * X-ray: one run of the demo agent, drawn twice and stacked. Underneath, what Sentry stores
+ * X-ray: one run of Repo Scout, drawn twice and stacked. Underneath, what Sentry stores
  * on its own: every tool span says ok. On top, clipped by a scanner you drag, what Parline
  * wrote on the same spans: the 404s it found, what each call cost, and the run's verdict.
  */
@@ -235,7 +235,7 @@ export function XRay() {
       id="xray"
       eyebrow="X-ray"
       title={<>Sentry sees <span className="gradient-text">ok</span>. Parline sees a 404.</>}
-      lede="One run of the demo agent, as Sentry stores it and as Parline judges it. Drag the scanner across the trace."
+      lede="One run of Repo Scout, the agent Parline is measured on, as Sentry stores it and as Parline judges it. Drag the scanner across the trace."
       tone="pink"
       edge="wave"
       hint={<Hint done={touched}>Drag the scanner</Hint>}

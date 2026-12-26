@@ -17,7 +17,7 @@ Driver: the component (failure, waste, detour, bloat, provider) whose mean per
 run rose most. ``driver_delta`` = that rise in USD per run.
 
 Detector power (sim/detector_power.py) must be reported with the threshold
-choice in ADR-0005. Do not tune thresholds on the demo data.
+choice in ADR-0005. Do not tune thresholds on any run data.
 
 Success here means the path was not broken (the run delivered something),
 matching the statement's definition. Runs without a release or without any

@@ -38,7 +38,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-import _repo_root  # noqa: F401  (puts the repo root on sys.path for the demo agent)
+import _repo_root  # noqa: F401  (puts the repo root on sys.path for Repo Scout)
 
 from agents.repo_scout.run import load_dotenv
 from parline.config import FeedConfig
@@ -80,6 +80,7 @@ BY_HAND = [
     ("⟦link; must play when logged out⟧", "the video link"),
     ("⟦one paragraph: the real failure …⟧", "write it from the leads below"),
     ("⟦team handles, if any⟧", "team handles"),
+    ("⟦make test: the count it prints⟧", "run make test on the published commit"),
 ]
 
 

@@ -77,7 +77,7 @@ its `provider` field (the host that served the call), so with them Parline repor
 market price only.
 [getsentry/sentry-python#8497](https://github.com/getsentry/sentry-python/issues/8497) asks
 for both. Apps that create their own model spans can set `parline.billed_usd` and
-`parline.served_by`, as the demo agent does.
+`parline.served_by`, as Repo Scout (the agent Parline is measured on) does.
 
 **Handoffs.** Each agent's part of a handoff is its own run. A router whose last call is a
 handoff tool (`transfer_to_*`, configurable as `handoff_prefixes`) ends `=>handoff` rather
@@ -93,7 +93,7 @@ Parline has always read. Both were checked against the SDK's source, not run end
 python3 -m venv .venv && . .venv/bin/activate     # Python 3.10+
 make setup                                         # editable install + dev tools
 make test                                          # 2,556 tests, no network
-make offline                                       # demo agent, scripted model + fake GitHub
+make offline                                       # Repo Scout, scripted model + fake GitHub
 python -m parline.report.cli statement --jsonl out/offline/runs.jsonl \
        --from repo-scout@v1 --to repo-scout@v3     # synthetic numbers: wiring check only
 ```
@@ -160,7 +160,8 @@ It also records one observation that never fails the check (spec §11 check 3, A
 question 2): per release, Sentry's own `gen_ai.cost.total_tokens` on model spans next to the
 provider's bill (`parline.cost.paid` where the basis is `billed`). That shows whether Sentry
 keeps the billed cost Parline writes or prices the call itself. On unbilled runs of
-`qwen/qwen3.8-27b`, Sentry's estimate is 2.27× Parline's market mid in every release.
+`qwen/qwen3.8-27b` in the wiring project (scripted runs, 2026-12-24), Sentry's estimate was
+2.27× Parline's market mid in every release; the collection's own check replaces this figure.
 
 It writes `evidence/sentry-check-<env>-<date>.{json,md}`.
 
@@ -212,7 +213,7 @@ python tools/sentry_check.py --project ORG/parline-wiring --env wiring --log out
 
 These are scripted runs sent through the real hook, and they fire all three issue kinds. The
 runner refuses `--send` if the wiring DSN is the main one, so synthetic data never reaches the
-evidence project. Last result: 35/35 checks pass (160 runs).
+evidence project. Last result: 35/35 checks pass (120 runs, 2026-12-24).
 
 **The real model before a GitHub token exists.** `--fake-github` runs the live model client
 (real tool calls, billed cost, serving host) against the same fake GitHub. It goes to the
@@ -271,7 +272,7 @@ release, then every 10. Measured with `make sim` (the real `RegressionWatch`, 20
 Setup: 200 trials per scenario, 40 runs per release, cost lognormal σ=0.35, baseline success 75%, fire when the 90% lower bound > +15% (B=600).
 
 Read: false alarms are rare; detection at 40 runs per release is reliable only for large
-changes. More runs per release is the remedy. Thresholds are not tuned on the demo data.
+changes. More runs per release is the remedy. Thresholds are not tuned on any run data.
 
 ## Engineering guarantees
 
@@ -331,7 +332,7 @@ src/parline/      conventions · config · types · store · hook
   accounting/     par · ledger
   detect/         issues · regression
   report/         statement · hosts · cli
-agents/repo_scout/  the demo agent (v1 → v3), offline fixtures, grader
+agents/repo_scout/  Repo Scout, the agent Parline is measured on (v1 → v3), offline fixtures, grader
 sim/              detector false-alarm / power simulation
 tools/            sentry_spike.py · make_fixture_runs.py · site_data.py (the site's data)
 site/             landing page and onboarding (Vite, React, TypeScript); see Site

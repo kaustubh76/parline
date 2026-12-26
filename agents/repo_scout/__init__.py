@@ -1,1 +1,1 @@
-"""Repo Scout: the demo agent (spec 8)."""
+"""Repo Scout: the agent Parline is measured on (spec 8)."""

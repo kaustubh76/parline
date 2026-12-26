@@ -1,1 +1,1 @@
-"""Demo agents instrumented for Sentry Agent Tracing."""
+"""Agents Parline is measured on, instrumented for Sentry Agent Tracing."""

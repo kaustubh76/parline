@@ -14,7 +14,7 @@ lognormal fitted to clean runs, sigma 0.35; success Bernoulli):
     success 75% -> 50%    reliability drop        57.5%
     +50% per run          large cost rise         70.5%
 The final config (30, then every 10) is expected to fire less often on every row.
-Publish what it actually measures; do not tune thresholds to the demo data.
+Publish what it actually measures; do not tune thresholds to any run data.
 
 Output: a markdown table, pasted into README and ADR-0005 unchanged.
 Seeded per scenario (CRC32 of the scenario name) so the table is reproducible.

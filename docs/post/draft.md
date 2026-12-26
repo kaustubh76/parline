@@ -155,7 +155,7 @@ say so and show the interval instead.⟧
 ## Demo
 
 - Video (90 seconds): ⟦link; must play when logged out⟧
-- Repository: https://github.com/kaustubh76/parline (MIT). `make test` runs ⟦1,940⟧ tests with
+- Repository: https://github.com/kaustubh76/parline (MIT). `make test` runs ⟦make test: the count it prints⟧ tests with
   no network; `make offline` runs the whole pipeline with a scripted model and a fake GitHub.
 
 ## Bonus
