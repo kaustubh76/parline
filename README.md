@@ -289,19 +289,32 @@ dashboard, and nothing typed into it leaves the browser.
 
 Every number and rule on it comes from the Python code. `tools/site_data.py` calls it and writes
 `site/src/data/*.json`; pytest fails when those files drift from the code, and Vitest holds the
-TypeScript ports (ledger, money formatting, `write_cost`) to the Python output. The hero trace
-and the release statement come from scripted runs and say so ("scripted demo · synthetic numbers").
+TypeScript ports (ledger, money formatting, `write_cost`) to the Python output.
+
+**A deploy ships real runs only.** The hero's runs, the traces and the release statements are
+built from one run folder. Every run that sends to Sentry keeps a local copy of what it sent
+(`envelopes.jsonl` next to `runs.jsonl`; it holds raw model output, so it is never committed or
+copied into `evidence/`). `make site-data REAL=out` builds all three from the collection, each
+run as its spans recorded it, and labels them by environment (`challenge` is real; the pilot is
+refused). The production build refuses any of them that is not real (`site/src/lib/sources.ts`).
+The calculators and the detector simulation present no measurements and are not affected.
+
+Until the collection exists, the committed data is scripted and says so ("scripted demo ·
+synthetic numbers"): it serves local work and the tests. The live site still shows that
+labelled data, from the deploy of 2026-12-23; its next deploy is the collection's.
 
 ```
-make site-data                                              # after make offline
-make site-data RUNS=evidence/collection-<date>/runs.jsonl   # statement from real runs
-make site                                                   # npm ci, typecheck, lint, tests, build (Node 22.22+ or 24.15+; CI uses 24)
-cd site && npm run dev                                      # http://localhost:5173
+make site-data            # generated and scripted data (after make offline): local work, tests
+make site-data REAL=out   # every dataset from the collection's real runs (never replaced by a plain run)
+make site                 # npm ci, typecheck, lint, tests, build (Node 22.22+ or 24.15+; CI uses 24)
+cd site && npm run dev    # http://localhost:5173
 ```
 
 Production is a static deploy of `site/dist`, built with `VITE_SITE_URL=https://parline-xi.vercel.app`
-so social previews carry absolute URLs; `site/public/vercel.json` sets the cache and security
-headers. Setting `VITE_REPO_URL` adds a Source link and a `pip install git+…` line.
+so social previews carry absolute URLs; that build is the one that refuses data that is not real
+(`PARLINE_ALLOW_SCRIPTED=1` overrides it, with a warning). `site/public/vercel.json` sets the
+cache and security headers. Setting `VITE_REPO_URL` adds a Source link and a `pip install git+…`
+line.
 
 ## Layout
 

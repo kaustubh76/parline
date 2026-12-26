@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import react from "@vitejs/plugin-react";
 import { loadEnv, type Plugin } from "vite";
 import { defineConfig } from "vitest/config";
+import { MEASURED, scriptedDataProblem } from "./src/lib/sources.ts";
 
 const root = import.meta.dirname;
 
@@ -55,12 +57,41 @@ function fontPreload(): Plugin {
   };
 }
 
+/** The deploy build (it alone sets VITE_SITE_URL) ships only real runs: the hero, the traces
+ * and the statements must come from the collection, never from scripted or generated runs
+ * (src/lib/sources.ts). PARLINE_ALLOW_SCRIPTED=1 overrides it, loudly; local and CI builds
+ * (no VITE_SITE_URL) are unaffected. */
+function realDataOnly(siteUrl: string | undefined, allowScripted: boolean): Plugin {
+  return {
+    name: "parline-real-data-only",
+    apply: "build",
+    buildStart() {
+      if (!siteUrl) return;
+      const docs: Record<string, unknown> = {};
+      for (const file of MEASURED) {
+        try {
+          docs[file] = JSON.parse(readFileSync(resolve(root, "src/data", file), "utf8"));
+        } catch {
+          docs[file] = undefined;
+        }
+      }
+      const problem = scriptedDataProblem(docs);
+      if (!problem) return;
+      if (allowScripted) this.warn(`PARLINE_ALLOW_SCRIPTED is set: shipping data that is not real.\n${problem}`);
+      else this.error(problem);
+    },
+  };
+}
+
 // Two real pages, so any static host serves /start/ without rewrites. Other HTML files
 // (kitchen/) are served by the dev server only: they are not build inputs.
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, root, "VITE_");
   return {
-    plugins: [react(), socialMeta(env.VITE_SITE_URL), fontPreload()],
+    plugins: [
+      react(), socialMeta(env.VITE_SITE_URL), fontPreload(),
+      realDataOnly(env.VITE_SITE_URL, process.env.PARLINE_ALLOW_SCRIPTED === "1"),
+    ],
     build: {
       target: "es2022",
       // No source maps: a deploy publishes the built site, never its source.
