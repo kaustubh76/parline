@@ -70,7 +70,7 @@ from parline.config import FeedConfig, ParConfig, RegressionConfig
 from parline.detect.issues import money
 
 from . import offline
-from .agent import AGENT_NAME, ChatModel, RepoScout
+from .agent import AGENT_NAME, MAX_STEPS, ChatModel, RepoScout
 from .classifiers import CLASSIFIERS
 from .grade import Grader
 from .llm import OpenAICompatible, Scripted
@@ -179,7 +179,7 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
                    "log stops: --offset = the runs it already holds, and --append")
     p.add_argument("--live-prices", action="store_true", help="live OpenRouter prices (default: "
                    "the bundled snapshot, for reproducible numbers)")
-    p.add_argument("--max-steps", type=int, default=8)
+    p.add_argument("--max-steps", type=int, default=MAX_STEPS)
     p.add_argument("--no-grade", action="store_true", help="skip fetching ground-truth tags")
     p.add_argument("--out", help="live runs: directory for the run log and par/regression "
                    "state (default out/; the pilot uses out/pilot so the collection starts clean)")

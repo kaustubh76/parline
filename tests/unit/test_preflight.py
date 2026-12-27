@@ -204,6 +204,78 @@ def test_account_credit(credits, verdict):
     assert pf.account_row(*credits).status == verdict
 
 
+FREE = "nvidia/nemotron-3.5-lightning:free"
+FREE_ENV = {**ENV, "LLM_MODEL": FREE}
+
+
+def _free_api(left=48, bought=0, used=0.093, paid_hosts=5):
+    """OpenRouter for a free model: its one free endpoint, the paid model's hosts."""
+    seen = []
+
+    def handler(request):
+        seen.append(request.url.path)
+        path = request.url.path
+        if path.endswith("/key"):
+            return httpx.Response(200, json={"data": {
+                "limit_remaining": 4.91, "free_model_daily_requests":
+                    {"used": 50 - left, "limit": 50, "remaining": left}}})
+        if path.endswith("/credits"):
+            return httpx.Response(200, json={"data": {"total_credits": bought, "total_usage": used}})
+        if path.endswith(f"/models/{FREE}/endpoints"):
+            return httpx.Response(200, json={"data": {"endpoints": [
+                {"provider_name": "Nvidia", "pricing": {"prompt": "0", "completion": "0"}}]}})
+        return httpx.Response(200, json={"data": {"endpoints": [
+            {"provider_name": f"Host{i}", "pricing": {"prompt": "0.00000002",
+                                                      "completion": "0.000000096"}}
+            for i in range(paid_hosts)]}})
+    return httpx.Client(transport=httpx.MockTransport(handler)), seen
+
+
+def test_a_free_model_needs_free_calls_not_credit():
+    """2026-12-27: the account had bought nothing ($-0.09) and the free model answered. The
+    credit is no longer a FAIL; today's free calls are what a run needs."""
+    client, seen = _free_api()
+    rows = pf.model_checks(client, FREE_ENV, NOW)
+    assert status(rows, "account") == "WARN" and status(rows, "free calls") == "PASS"
+    assert "may get HTTP 402" in next(r.detail for r in rows if r.check == "account")
+    assert "48 of 50 free calls left today, about 16 runs" in next(
+        r.detail for r in rows if r.check == "free calls")
+    row = next(r for r in rows if r.check == FREE)
+    assert row.status == "PASS" and "free on Nvidia" in row.detail
+    assert "market of 5 paid hosts of nvidia/nemotron-3.5-lightning" in row.detail
+    assert "/api/v1/models/nvidia/nemotron-3.5-lightning/endpoints" in seen
+    assert LLM_KEY not in pf.render(rows)
+
+
+@pytest.mark.parametrize("left, verdict", [(50, "PASS"), (8, "PASS"), (7, "FAIL"), (0, "FAIL")])
+def test_too_few_free_calls_for_one_run_fails(left, verdict):
+    client, _ = _free_api(left=left)
+    assert status(pf.model_checks(client, FREE_ENV, NOW), "free calls") == verdict
+
+
+def test_a_free_model_with_credit_in_hand_passes_the_account():
+    client, _ = _free_api(bought=10, used=0.1)
+    assert status(pf.model_checks(client, FREE_ENV, NOW), "account") == "PASS"
+
+
+def test_a_free_model_with_no_paid_twin_cannot_be_priced():
+    client, _ = _free_api(paid_hosts=0)
+    row = next(r for r in pf.model_checks(client, FREE_ENV, NOW) if r.check == FREE)
+    assert row.status == "WARN" and "unpriced" in row.detail
+
+
+def test_the_free_router_is_refused_for_a_collection():
+    client, _ = _free_api()
+    rows = pf.model_checks(client, {**ENV, "LLM_MODEL": "openrouter/free"}, NOW)
+    row = next(r for r in rows if r.check == "openrouter/free")
+    assert row.status == "FAIL" and "can't be compared" in row.detail
+
+
+def test_a_paid_model_shows_no_free_rows():
+    rows = pf.model_checks(_model_api(10.0, 0.09), ENV, NOW)
+    assert not [r for r in rows if r.check == "free calls"]
+
+
 class FakeCli:
     issues: list = []
 

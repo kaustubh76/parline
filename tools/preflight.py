@@ -41,7 +41,9 @@ import sentry_dashboard
 from sentry_check import CliError, SentryCli
 
 from agents.repo_scout import net
+from agents.repo_scout.agent import MAX_STEPS
 from agents.repo_scout.grade import tag_forms
+from agents.repo_scout.llm import FREE_ROUTER, is_free
 from agents.repo_scout.questions import QUESTIONS
 from agents.repo_scout.run import existing_runs, load_dotenv
 
@@ -50,6 +52,7 @@ GITHUB = "https://api.github.com"
 ENVIRONMENT = "challenge"
 PROBES = 10
 BUDGET_USD = 0.75              # spec 8.6: pilot + collection, upper estimate
+CALLS_PER_RUN = 3              # measured: 108 model calls in 36 real-model runs (2026-12-26)
 REQUIRED = ("SENTRY_DSN", "LLM_BASE_URL", "LLM_MODEL", "LLM_API_KEY")
 
 
@@ -127,14 +130,22 @@ def truth_rows(tags: Mapping[str, str | None], exists: Mapping[str, bool]) -> li
     return rows
 
 
-def account_row(status: int | None, data: Mapping[str, Any]) -> Row:
+def account_row(status: int | None, data: Mapping[str, Any], free: bool = False) -> Row:
     """OpenRouter's ``/credits``: what the account bought and used. The balance is what pays
-    for calls; a key's ``limit_remaining`` only caps what that key may spend of it."""
+    for calls; a key's ``limit_remaining`` only caps what that key may spend of it. A free
+    model (``free``) bills nothing, so no credit is needed: only a negative balance is worth
+    a word, since OpenRouter says it *may* get HTTP 402 even on free models."""
     bought, used = data.get("total_credits"), data.get("total_usage")
     if status != 200 or not isinstance(bought, (int, float)) or not isinstance(used, (int, float)):
         return Row("model", "account", "WARN", f"could not read the account's credit (HTTP {status})")
     balance = bought - used
     detail = f"${balance:.2f} of credit (bought ${bought:.2f}, used ${used:.2f})"
+    if free:
+        if balance < 0:
+            return Row("model", "account", "WARN", detail + ": the free model needs none, but "
+                       "OpenRouter says a negative balance may get HTTP 402 even on free models; "
+                       "the runner stops at the first such refusal")
+        return Row("model", "account", "PASS", detail + "; the free model needs none")
     if balance < 0.10:
         return Row("model", "account", "FAIL", detail + ": the key's limit is not money. Add "
                    "credit at openrouter.ai/settings/credits; without it the provider refuses "
@@ -145,9 +156,58 @@ def account_row(status: int | None, data: Mapping[str, Any]) -> Row:
     return Row("model", "account", "PASS", detail)
 
 
+def free_quota_row(key: Mapping[str, Any]) -> Row:
+    """``/key``'s ``free_model_daily_requests``: the day's free-model calls. 50 on an account
+    that has bought under $10 of credit, 1,000 above; they reset at 00:00 UTC."""
+    quota = key.get("free_model_daily_requests") or {}
+    left, limit = quota.get("remaining"), quota.get("limit")
+    if isinstance(left, bool) or not isinstance(left, int):
+        return Row("model", "free calls", "WARN", "could not read today's free-model calls")
+    detail = f"{left} of {limit} free calls left today"
+    if left < MAX_STEPS:
+        return Row("model", "free calls", "FAIL", f"{detail}: fewer than one run can make "
+                   f"({MAX_STEPS}). The cap resets at 00:00 UTC (05:30 IST)")
+    return Row("model", "free calls", "PASS", f"{detail}, about {left // CALLS_PER_RUN} runs; "
+               "the runner stops before the cap (it resets at 00:00 UTC, 05:30 IST)")
+
+
+def free_model_row(model: str, endpoints: tuple[int | None, Mapping[str, Any]],
+                   twin: tuple[int | None, Mapping[str, Any]] | None) -> Row:
+    """A free model bills $0, so Parline prices its calls at the market of the paid model of
+    the same name (pricing/resolve.py drops the ``:free``). Say where it runs and what prices
+    it; the free router picks a model per call, so its runs can't be compared."""
+    if model.strip().lower() == FREE_ROUTER:
+        return Row("model", model, "FAIL", "the free router picks a different model for each "
+                   "call, so releases can't be compared: name one free model (…:free)")
+    status, data = endpoints
+    hosts = sorted({str(e.get("provider_name") or "?") for e in data.get("endpoints") or []}
+                   if status == 200 else set())
+    if not hosts:
+        return Row("model", model, "FAIL", f"not available (HTTP {status})")
+    paid_id = model[:-len(":free")]
+    t_status, t_data = twin or (None, {})
+    paid = [e for e in (t_data.get("endpoints") or []) if t_status == 200 and _priced(e)]
+    where = f"free on {', '.join(hosts)}"
+    if not paid:
+        return Row("model", model, "WARN", f"{where}; {paid_id} has no paid host, so Parline "
+                   "can't price its calls (they stay unpriced)")
+    return Row("model", model, "PASS", f"{where}; priced at the market of {len(paid)} paid "
+               f"hosts of {paid_id} (run with PRICES=live: the bundled snapshot has fewer)")
+
+
+def _priced(endpoint: Mapping[str, Any]) -> bool:
+    pricing = endpoint.get("pricing") or {}
+    try:
+        return float(pricing.get("prompt") or 0) > 0 or float(pricing.get("completion") or 0) > 0
+    except (TypeError, ValueError):
+        return False
+
+
 def model_rows(provider: str, model: str, key: tuple[int | None, Mapping[str, Any]],
                endpoints: tuple[int | None, Mapping[str, Any]], now_iso: str,
-               credits: tuple[int | None, Mapping[str, Any]] | None = None) -> list[Row]:
+               credits: tuple[int | None, Mapping[str, Any]] | None = None,
+               twin: tuple[int | None, Mapping[str, Any]] | None = None) -> list[Row]:
+    free = is_free(model)
     rows = []
     if provider != "openrouter":
         rows.append(Row("model", "provider", "WARN", f"{provider or 'unset'}: billed cost and "
@@ -170,7 +230,12 @@ def model_rows(provider: str, model: str, key: tuple[int | None, Mapping[str, An
     elif provider == "openrouter":
         rows.append(Row("model", "key", "FAIL", f"could not check (HTTP {status})"))
     if credits is not None:
-        rows.append(account_row(*credits))
+        rows.append(account_row(*credits, free=free))
+    if free and key[0] == 200:
+        rows.append(free_quota_row(key[1]))
+    if free:
+        rows.append(free_model_row(model, endpoints, twin))
+        return rows
     status, data = endpoints
     hosts = len(data.get("endpoints") or []) if status == 200 else 0
     rows.append(Row("model", model, "PASS" if hosts else "FAIL",
@@ -296,9 +361,13 @@ def model_checks(client: httpx.Client, env: Mapping[str, str], now_iso: str) -> 
     funds = (_get(client, f"{base}/credits") if provider == "openrouter" and env.get("LLM_API_KEY")
              else None)
     status, body = _get(client, f"{base}/models/{model}/endpoints")
+    twin = None
+    if is_free(model) and model.lower().endswith(":free"):
+        t_status, t_body = _get(client, f"{base}/models/{model[:-len(':free')]}/endpoints")
+        twin = (t_status, t_body.get("data") or {})
     return model_rows(provider, model, (key[0], key[1].get("data") or {}),
                       (status, body.get("data") or {}), now_iso,
-                      None if funds is None else (funds[0], funds[1].get("data") or {}))
+                      None if funds is None else (funds[0], funds[1].get("data") or {}), twin)
 
 
 def sentry_checks(cli_factory: Callable[[], SentryCli], project: str | None) -> list[Row]:
