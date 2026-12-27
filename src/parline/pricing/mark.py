@@ -5,7 +5,12 @@ mid  = median over venues of (tokens_in·p_in + tokens_out·p_out). Median, not
 best = the cheapest venue for this exact token mix (not the cheapest input price).
 paid = billed cost if the app supplied one, else the serving host's price if
        the host is known and in the venue list, else None. Local providers never
-       have a paid price.
+       have a paid price. Neither does a call billed exactly $0 (a free endpoint,
+       e.g. OpenRouter's ``:free`` models): $0 is a promotion, not a market price,
+       just as free venues are left out of the market. Counted as paid, it would
+       make every free run cost $0 and put no release over par. So the call is
+       judged at market, like a local one, and the app's $0 stays on the span
+       as the bill it reported.
 If the quote holds only the catalog headline price, it is one venue named
 ``catalog`` and mid == best == that price (``hosts`` = 1: say so in the UI).
 
@@ -70,8 +75,10 @@ def mark_call(quote: Quote, tokens_in: int, tokens_out: int, provider: str | Non
             host = same_host[0].provider
         elif served_by:
             host = served_by
-        if billed_usd is not None and math.isfinite(billed_usd) and billed_usd >= 0:
+        if billed_usd is not None and math.isfinite(billed_usd) and billed_usd > 0:
             paid, basis = float(billed_usd), "billed"
+        elif billed_usd == 0:
+            pass                                 # a free call: judged at market (docstring)
         elif same_host:
             paid = median([venue_cost(v.p_in, v.p_out, tin, tout) for v in same_host])
             basis = "host_price"

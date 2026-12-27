@@ -148,3 +148,13 @@ def test_paid_basis_order():
     assert hp.provider_gap == pytest.approx(hp.paid - hp.mid)
     assert mark_call(Q, 1000, 100, provider="ollama").paid is None
     assert mark_call(Q, 1000, 100, provider="ollama", billed_usd=0.1).paid is None
+
+
+def test_a_call_billed_zero_is_judged_at_market():
+    """A free endpoint bills $0. That is a promotion, not a market price: counted as paid it
+    would make every free run cost $0 and no release could be over par. The host that served
+    it is still named."""
+    m = mark_call(Q, 1000, 100, provider="openrouter", served_by="deepinfra", billed_usd=0.0)
+    assert m.paid is None and m.paid_basis is None and m.provider_gap is None
+    assert m.host == "Deep Infra" and m.mid > 0
+    assert mark_call(Q, 1000, 100, provider="openrouter", billed_usd=1e-9).paid == 1e-9

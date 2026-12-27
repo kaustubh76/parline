@@ -76,6 +76,21 @@ def test_write_cost_billed_only(cfg):
     assert "gen_ai.cost.total_tokens" not in out[1]["attributes"]
 
 
+def test_a_free_model_run_costs_its_market_price(cfg):
+    """OpenRouter's free endpoints bill $0 (usage.cost 0). The run is judged at the market of
+    the paid model of the same name, so par, ratio and issues mean what they do on a paid
+    model; the $0 the app reported stays on the span."""
+    hook = Parline(cfg)
+    free = "qwen/qwen3.8-27b:free"
+    out = deliver(hook, run_spans([chat_span(free, billed=0.0, served_by="Nvidia"),
+                                   chat_span(free, billed=0.0)], agent_span()))
+    chat, agent = out[0]["attributes"], out[-1]["attributes"]
+    assert chat["parline.model_id"] == "qwen/qwen3.8-27b" and chat["parline.billed_usd"] == 0.0
+    assert "parline.cost.paid" not in chat and chat["parline.cost.mid"] > 0
+    assert agent["parline.cost.mid"] > 0
+    assert agent["parline.cost.actual"] == pytest.approx(agent["parline.cost.mid"])
+
+
 def test_write_cost_never(cfg):
     from dataclasses import replace
     hook = Parline(replace(cfg, write_cost="never"))
