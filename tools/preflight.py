@@ -46,6 +46,9 @@ from agents.repo_scout.grade import tag_forms
 from agents.repo_scout.llm import FREE_ROUTER, is_free
 from agents.repo_scout.questions import QUESTIONS
 from agents.repo_scout.run import existing_runs, load_dotenv
+from parline.config import FeedConfig, ResolverConfig
+from parline.pricing.feed import PriceFeed
+from parline.pricing.resolve import Resolver
 
 ROOT = Path(__file__).resolve().parent.parent
 GITHUB = "https://api.github.com"
@@ -172,10 +175,14 @@ def free_quota_row(key: Mapping[str, Any]) -> Row:
 
 
 def free_model_row(model: str, endpoints: tuple[int | None, Mapping[str, Any]],
-                   twin: tuple[int | None, Mapping[str, Any]] | None) -> Row:
-    """A free model bills $0, so Parline prices its calls at the market of the paid model of
-    the same name (pricing/resolve.py drops the ``:free``). Say where it runs and what prices
-    it; the free router picks a model per call, so its runs can't be compared."""
+                   twin: tuple[int | None, Mapping[str, Any]] | None,
+                   priced_as: tuple[str, int] | None) -> Row:
+    """A free model bills $0, so Parline prices its calls as the paid model of the same name
+    (pricing/resolve.py drops the ``:free``) from the bundled snapshot, as every collection
+    run must be (spec 14.1). ``priced_as``: that model and its venue count in the snapshot,
+    or None when the snapshot can't price it (then every call would be unpriced). ``twin``:
+    the paid model's live endpoints, for information. The free router picks a model per
+    call, so its runs can't be compared."""
     if model.strip().lower() == FREE_ROUTER:
         return Row("model", model, "FAIL", "the free router picks a different model for each "
                    "call, so releases can't be compared: name one free model (…:free)")
@@ -184,15 +191,26 @@ def free_model_row(model: str, endpoints: tuple[int | None, Mapping[str, Any]],
                    if status == 200 else set())
     if not hosts:
         return Row("model", model, "FAIL", f"not available (HTTP {status})")
-    paid_id = model[:-len(":free")]
-    t_status, t_data = twin or (None, {})
-    paid = [e for e in (t_data.get("endpoints") or []) if t_status == 200 and _priced(e)]
     where = f"free on {', '.join(hosts)}"
-    if not paid:
-        return Row("model", model, "WARN", f"{where}; {paid_id} has no paid host, so Parline "
-                   "can't price its calls (they stay unpriced)")
-    return Row("model", model, "PASS", f"{where}; priced at the market of {len(paid)} paid "
-               f"hosts of {paid_id} (run with PRICES=live: the bundled snapshot has fewer)")
+    if priced_as is None:
+        return Row("model", model, "FAIL", f"{where}, but the bundled price snapshot has no "
+                   "paid model of that name: every call would be unpriced. Pick a free model "
+                   "whose paid namesake the snapshot prices")
+    paid_id, venues = priced_as
+    t_status, t_data = twin or (None, {})
+    live = len([e for e in (t_data.get("endpoints") or []) if t_status == 200 and _priced(e)])
+    basis = "its catalog price" if venues == 1 else f"{venues} venues"
+    return Row("model", model, "PASS", f"{where}; priced as {paid_id} from the bundled snapshot "
+               f"({basis}, spec 14.1); {live} paid hosts serve it live")
+
+
+def snapshot_pricing(model: str) -> tuple[str, int] | None:
+    """How the hook will price ``model``: the catalog id it resolves to and that id's venue
+    count in the bundled snapshot (the collection's prices), or None if it can't."""
+    feed = PriceFeed(FeedConfig(cache_path=None))
+    match = Resolver(feed.model_ids(), feed.hf_index(), ResolverConfig()).resolve(model)
+    quote = feed.quote(match.model_id) if match is not None else None
+    return (quote.model_id, len(quote.venues)) if quote is not None and quote.venues else None
 
 
 def _priced(endpoint: Mapping[str, Any]) -> bool:
@@ -206,7 +224,8 @@ def _priced(endpoint: Mapping[str, Any]) -> bool:
 def model_rows(provider: str, model: str, key: tuple[int | None, Mapping[str, Any]],
                endpoints: tuple[int | None, Mapping[str, Any]], now_iso: str,
                credits: tuple[int | None, Mapping[str, Any]] | None = None,
-               twin: tuple[int | None, Mapping[str, Any]] | None = None) -> list[Row]:
+               twin: tuple[int | None, Mapping[str, Any]] | None = None,
+               priced_as: tuple[str, int] | None = None) -> list[Row]:
     free = is_free(model)
     rows = []
     if provider != "openrouter":
@@ -234,7 +253,7 @@ def model_rows(provider: str, model: str, key: tuple[int | None, Mapping[str, An
     if free and key[0] == 200:
         rows.append(free_quota_row(key[1]))
     if free:
-        rows.append(free_model_row(model, endpoints, twin))
+        rows.append(free_model_row(model, endpoints, twin, priced_as))
         return rows
     status, data = endpoints
     hosts = len(data.get("endpoints") or []) if status == 200 else 0
@@ -367,7 +386,8 @@ def model_checks(client: httpx.Client, env: Mapping[str, str], now_iso: str) -> 
         twin = (t_status, t_body.get("data") or {})
     return model_rows(provider, model, (key[0], key[1].get("data") or {}),
                       (status, body.get("data") or {}), now_iso,
-                      None if funds is None else (funds[0], funds[1].get("data") or {}), twin)
+                      None if funds is None else (funds[0], funds[1].get("data") or {}), twin,
+                      snapshot_pricing(model) if is_free(model) else None)
 
 
 def sentry_checks(cli_factory: Callable[[], SentryCli], project: str | None) -> list[Row]:

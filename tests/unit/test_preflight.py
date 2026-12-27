@@ -242,7 +242,8 @@ def test_a_free_model_needs_free_calls_not_credit():
         r.detail for r in rows if r.check == "free calls")
     row = next(r for r in rows if r.check == FREE)
     assert row.status == "PASS" and "free on Nvidia" in row.detail
-    assert "market of 5 paid hosts of nvidia/nemotron-3.5-lightning" in row.detail
+    assert ("priced as nvidia/nemotron-3.5-lightning from the bundled snapshot (its catalog "
+            "price, spec 14.1); 5 paid hosts serve it live") in row.detail
     assert "/api/v1/models/nvidia/nemotron-3.5-lightning/endpoints" in seen
     assert LLM_KEY not in pf.render(rows)
 
@@ -258,10 +259,17 @@ def test_a_free_model_with_credit_in_hand_passes_the_account():
     assert status(pf.model_checks(client, FREE_ENV, NOW), "account") == "PASS"
 
 
-def test_a_free_model_with_no_paid_twin_cannot_be_priced():
-    client, _ = _free_api(paid_hosts=0)
-    row = next(r for r in pf.model_checks(client, FREE_ENV, NOW) if r.check == FREE)
-    assert row.status == "WARN" and "unpriced" in row.detail
+def test_a_free_model_the_snapshot_cannot_price_fails():
+    """Its calls would all be unpriced: no par, no verdicts, nothing to measure."""
+    row = pf.free_model_row("acme/house-model:free", (200, {"endpoints": [
+        {"provider_name": "Acme"}]}), None, pf.snapshot_pricing("acme/house-model:free"))
+    assert row.status == "FAIL" and "unpriced" in row.detail
+
+
+def test_the_snapshot_prices_a_free_model_as_its_paid_namesake():
+    assert pf.snapshot_pricing(FREE) == ("nvidia/nemotron-3.5-lightning", 1)
+    model, venues = pf.snapshot_pricing("qwen/qwen3.8-27b:free")
+    assert model == "qwen/qwen3.8-27b" and venues > 10
 
 
 def test_the_free_router_is_refused_for_a_collection():

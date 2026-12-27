@@ -13,6 +13,13 @@ TO ?= repo-scout@v3
 # state. Both refuse a folder that already holds runs (see `fresh` below).
 PILOT ?= out/pilot
 COLLECT ?= out
+# RUNS: runs per release in `make collect` (spec 14: 40). RESUME=1 continues each release
+# where its run log stops (a collection split across days). PRICES=live prices each call
+# from a live OpenRouter quote fetched before the first run: not for the collection, which
+# is priced from the bundled snapshot (spec 14.1; `make numbers` refuses live prices).
+RUNS ?= 40
+RESUME ?=
+PRICES ?= snapshot
 DATE := $(shell date +%Y-%m-%d)
 
 # $(call fresh,DIR,HINT): stop unless DIR has no run log yet. A second run into a used
@@ -60,9 +67,9 @@ pilot:            ## real services, 12 runs per release; environment "pilot", st
 	$(call fresh,$(PILOT),PILOT=out/pilot-2)
 	for r in v1 v2 v3; do SENTRY_ENVIRONMENT=pilot $(PY) -m agents.repo_scout.run --release $$r --rounds 1 --out $(PILOT) || exit 1; done
 
-collect:          ## the full data collection: 40 runs per release (spec section 14), state in $(COLLECT)
-	$(call fresh,$(COLLECT),COLLECT=out/collect-2)
-	for r in v1 v2 v3; do $(PY) -m agents.repo_scout.run --release $$r --runs 40 --out $(COLLECT) || exit 1; done
+collect:          ## the data collection: RUNS per release (spec 14: 40), state in $(COLLECT); RESUME=1, PRICES=live
+	$(if $(RESUME),,$(call fresh,$(COLLECT),COLLECT=out/collect-2 or RESUME=1))
+	for r in v1 v2 v3; do $(PY) -m agents.repo_scout.run --release $$r --runs $(RUNS) $(if $(RESUME),--resume) $(if $(filter live,$(PRICES)),--live-prices) --out $(COLLECT) || exit 1; done
 
 statement:
 	$(PY) -m parline.report.cli statement --jsonl $(OUT)/runs.jsonl --from $(FROM) --to $(TO)

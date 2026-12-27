@@ -114,9 +114,11 @@ With real services (`cp .env.example .env` and fill in `SENTRY_DSN`, `LLM_API_KE
 
 ```bash
 python tools/sentry_spike.py   # once: verify Sentry stores/queries parline.* (spec §11)
-make preflight                 # read-only check of keys, GitHub, model credit, Sentry: fix every FAIL
+make preflight                 # read-only check of keys, GitHub, model credit or free calls, Sentry: fix every FAIL
 make pilot                     # 12 runs per release; environment "pilot", state in out/pilot (PILOT=…)
 make collect                   # 40 runs per release; environment "challenge": the write-up's data
+make collect RUNS=5            # on a free model: what a day's free calls allow ...
+make collect RUNS=5 RESUME=1   # ... and the next day, each release where it stopped
 make statement hosts           # add OUT=out/pilot for the pilot's numbers
 make evidence TAG=collection   # run log, state and reports → evidence/collection-<date>/
 make numbers DIR=evidence/collection-<date>   # every number the post needs, its source, the story check
@@ -208,7 +210,8 @@ The agent sends no `sentry-trace` or `baggage` headers to GitHub or the model pr
 
 A request whose connection never opened is repeated (up to 5 attempts, connect timeout 4 s)
 by both clients. Such a request never reached GitHub or the model provider, so it isn't the
-agent's failure and can't be billed twice. Read timeouts and HTTP errors are never repeated.
+agent's failure and can't be billed twice. Read timeouts and HTTP errors are never repeated,
+except a model's HTTP 429 (below).
 Each repeat is counted on the span (`repo_scout.connect_retries`), and every collection ends
 with `network: N connection retries (GitHub), M (model)` (spec 14.6). This was needed: on
 2026-12-22, 20–30% of connections from the collection machine to `api.github.com` never
@@ -218,6 +221,36 @@ A refusal on the account's side (HTTP 401, 402 or 403 from the model provider: a
 no credit) stops the collection at the first run it hits, because every later run would fail
 the same way and be logged as the agent's crash. `make preflight` reads the OpenRouter
 account's credit (bought minus used). A key's spending limit is not money.
+
+**The collection runs on a free model.** `LLM_MODEL=nvidia/nemotron-3.5-lightning:free`:
+OpenRouter's free endpoint of a model that 5 paid hosts also serve. A free call bills $0, and
+Parline takes a $0 bill as no price at all (`pricing/mark.py`): counted as paid, it would make
+every free run cost $0 and put no release over par. Each call is judged at the market of the
+paid model of the same name instead (`pricing/resolve.py` drops the `:free`), priced from the
+bundled snapshot as every collection run is (spec 14.1). For this model that is OpenRouter's
+catalog price, one venue labelled `catalog`. 5 paid hosts serve it live, and `PRICES=live`
+would use them, but live prices can't be reproduced and `make numbers` refuses them. So
+`parline.cost.actual` is the market cost, `parline.cost.paid` is absent, and the $0 the agent
+reported stays on the span as `parline.billed_usd`. Free models are limited instead of billed,
+and the runner keeps the limits out of the measurements:
+
+- calls are spaced 3.1 s apart (free models allow 20 a minute);
+- an HTTP 429 is waited out (`Retry-After`, else 5, 10, 20, 40 and 60 s) and the call
+  repeated. A 429 never reached a model, so it can't be billed or change what the agent did.
+  Each wait is counted on the span (`repo_scout.refusals_waited`). If the refusals outlast the
+  waits, the collection stops (exit 75) with the command to resume;
+- before every run it reads the day's free calls left (`GET /key`) and stops (exit 75) when
+  fewer are left than one run can make (`--max-steps`, 8), so no run is cut off by the cap and
+  logged as the agent's crash. `make preflight` shows the same count.
+
+An account that has bought under $10 of credit gets 50 free calls a day (1,000 above that),
+about 16 runs, reset at 00:00 UTC. So the collection is about 10 runs per release over two
+days (`RUNS=5`, then `RESUME=1`), not the 40 of spec §14. At that size the statement's
+interval is wide. The spend-regression detector waits for 30 baseline runs (`confirm_runs`), so
+it can't fire; the per-run blind-spend issue can. The write-up says so and quotes only what
+these runs show. The three Parline issues left from earlier runs were kept (a decision of
+2026-12-27): filter an issue's events by `environment:challenge` to see only the
+collection's.
 
 **End-to-end test in real Sentry without an LLM or GitHub key.** Put a *separate* project's
 DSN in `SENTRY_DSN_WIRING`, then:

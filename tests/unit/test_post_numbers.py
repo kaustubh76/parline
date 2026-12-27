@@ -190,6 +190,8 @@ def test_placeholder_values_are_the_statements_own_numbers():
     line = next(x for x in render(runs, "repo-scout", V1, V3).splitlines()
                 if x.startswith("spend/success"))
     assert diff.value.split(", ", 1)[1] in line            # same interval text as statement.txt
+    total = next(v for v in sheet.values if v.placeholder.startswith("⟦runs⟧"))
+    assert total.value == str(len(runs))                    # every release, for the post's intro
 
 
 def test_leads_are_the_most_expensive_broken_runs():

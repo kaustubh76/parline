@@ -428,6 +428,7 @@ def build(runs: Sequence[RunRecord], *, source: str, env: str = POST_ENV,
     values.append(Value("⟦If a Spend Regression issue fired …⟧",
                         "fired: " + "; ".join(fired) if fired else "did not fire",
                         "regressions.json \"fired\"; sentry_check issues"))
+    values.append(Value("⟦runs⟧ (all releases)", str(len(mine)), "runs.jsonl"))
     values.append(Value("⟦runs.jsonl: hidden_tool_failures total⟧", str(sum(hidden.values())),
                         "runs.jsonl extra.hidden_tool_failures"))
     if sentry is not None:

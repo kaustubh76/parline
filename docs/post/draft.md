@@ -37,9 +37,17 @@ Everything else links to the README.
 
 **Repo Scout** is a small research agent that answers questions like "what is the latest
 release of vLLM?" and "is there an open issue about a memory leak in Bun?". It calls an
-open-weight model (`qwen/qwen3.8-27b` through OpenRouter) and four GitHub tools. I shipped it
-in three releases, each with a different prompt and tool behaviour, and traced all of them
-with Sentry.
+open-weight model (`nvidia/nemotron-3.5-lightning`, on OpenRouter's free endpoint) and four
+GitHub tools. I shipped it in three releases, each with a different prompt and tool behaviour,
+and traced all of them with Sentry.
+
+The free endpoint billed $0 for every call, and that is a trap for any cost tool: a $0 bill
+says nothing about whether a release got better or worse. Parline judges each call at the
+market price of the same model when you pay for it (OpenRouter's catalog price, from the
+price snapshot of ⟦src/parline/data/snapshot.json: asof⟧), so the releases can still be
+compared. The free tier also capped the collection at 50 model calls a day: ⟦runs⟧ runs over
+two days, ⟦statement.txt: runs per release⟧ per release, not the 40 per release I had
+planned. Everything below is what those runs show, with the intervals that size allows.
 
 **Parline** answers the question Sentry's cost view leaves open: *what should this run have
 cost, and where did the rest go?* It is a `before_send_span` hook for the Sentry Python SDK
@@ -61,12 +69,12 @@ Agents views (cost, tokens, tools, Conversations) work as they would for any age
 
 ```
 invoke_agent repo-scout          gen_ai.invoke_agent    one per run
-├─ chat qwen/qwen3.8-27b         gen_ai.chat            tokens, billed cost, serving host
+├─ chat nemotron-3.5-lightning  gen_ai.chat            tokens, billed cost, serving host
 ├─ execute_tool search_repos     gen_ai.execute_tool    arguments, result, HTTP status
 │  └─ GET api.github.com/...     http.client
-├─ chat qwen/qwen3.8-27b
+├─ chat nemotron-3.5-lightning
 ├─ execute_tool get_latest_release
-└─ chat qwen/qwen3.8-27b         the answer
+└─ chat nemotron-3.5-lightning  the answer
 ```
 
 Parline adds `parline.*` attributes to those spans. Six of them carry the story (the full
