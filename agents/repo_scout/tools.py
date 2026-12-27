@@ -32,7 +32,6 @@ from __future__ import annotations
 
 import json
 import re
-import threading
 import time
 from collections.abc import Callable
 from typing import Any, cast
@@ -64,24 +63,7 @@ class ToolError(Exception):
         self.kind = kind
 
 
-class _Pacer:
-    """Token bucket with one token: at most one call per ``interval`` seconds, across threads."""
-
-    def __init__(self, interval: float, clock: Callable[[], float] = time.monotonic,
-                 sleep: Callable[[float], None] = time.sleep) -> None:
-        self.interval = interval
-        self._next = 0.0
-        self._lock = threading.Lock()
-        self._clock, self._sleep = clock, sleep
-
-    def wait(self) -> float:
-        with self._lock:
-            now = self._clock()
-            delay = max(0.0, self._next - now)
-            if delay:
-                self._sleep(delay)
-            self._next = max(now, self._next) + self.interval
-            return delay
+_Pacer = net.Pacer                          # GitHub search: 30 a minute
 
 
 def rate_limit_wait(r: httpx.Response, now: float | None = None) -> float | None:

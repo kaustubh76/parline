@@ -35,6 +35,12 @@ runs go to a *separate* project (``SENTRY_DSN_WIRING``), with environment
 refuses to start if that DSN is missing or is the main ``SENTRY_DSN``, so synthetic
 data can never reach the project the write-up's evidence comes from.
 
+On an OpenRouter free model (``LLM_MODEL=…:free``, see llm.py) the runner reads the day's
+free calls left before every run and stops cleanly (exit 75) when fewer than ``--max-steps``
+remain, rather than start a run the daily cap would cut off. It also stops (exit 75) when the
+provider still refuses for capacity after llm.py has waited it out. Either way it prints the
+command to resume; ``--resume`` continues each release where its run log stops.
+
 ``--fake-github`` runs the *real* model (OpenRouter: real tool calls, billed cost,
 serving host) against the fake GitHub, with the same guard: wiring project, environment
 ``wiring-llm``, releases ``repo-scout-wiring-llm@vN``, state under ``out/wiring-llm/``.
@@ -91,6 +97,10 @@ ENVELOPES = "envelopes.jsonl"
 # The provider refused for the account's sake (no credit, bad or revoked key): every later
 # run would fail the same way and be logged as the agent's crash. Stop at the first one.
 ACCOUNT_REFUSALS = ("HTTP401", "HTTP402", "HTTP403")
+# The provider still refused for capacity (HTTP 429) after llm.py waited it out, or the day's
+# free-model calls are used up: the next run would be refused too. Stop; resume later.
+PROVIDER_BUSY = ("HTTP429",)
+EX_TEMPFAIL = 75                    # "try again later" (sysexits.h): busy provider, daily cap
 _write_lock = threading.Lock()      # spans and Parline's issue events arrive from several threads
 
 
@@ -165,6 +175,8 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
                    "the separate wiring project (SENTRY_DSN_WIRING), never the main one")
     p.add_argument("--hook", choices=("parline", "none"), default="parline")
     p.add_argument("--append", action="store_true", help="allow adding to an existing release")
+    p.add_argument("--resume", action="store_true", help="continue this release where its run "
+                   "log stops: --offset = the runs it already holds, and --append")
     p.add_argument("--live-prices", action="store_true", help="live OpenRouter prices (default: "
                    "the bundled snapshot, for reproducible numbers)")
     p.add_argument("--max-steps", type=int, default=8)
@@ -178,6 +190,8 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     args = p.parse_args(argv)
     if (args.runs is not None and args.runs < 1) or (args.rounds is not None and args.rounds < 1):
         p.error("--runs/--rounds must be positive")
+    if args.resume and args.offset:
+        p.error("--resume sets the offset itself: drop --offset")
     if args.send and not args.offline:
         p.error("--send only applies to --offline runs (live runs always go to SENTRY_DSN)")
     if args.out and (args.offline or args.fake_github):
@@ -259,6 +273,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
     release_name, out = target.release, target.out
     log = out / "runs.jsonl"
+    if args.resume:
+        args.offset, args.append = existing_runs(log, release_name), True
     if args.hook == "parline" and not args.append and existing_runs(log, release_name):
         print(f"{log} already holds runs for {release_name}. Pass --append to add to them "
               "(and --offset to resume the schedule), or move the file away.", file=sys.stderr)
@@ -313,10 +329,16 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     done = errors = 0
     refused: str | None = None
+    busy: str | None = None
+    calls_left: int | None = None
     started = time.time()
     try:
         for i, q in enumerate(questions):
             index = args.offset + i
+            calls_left = free_calls_left(llm) if not args.offline else None
+            if calls_left is not None and calls_left < args.max_steps:
+                break                              # a run can make up to max_steps calls
+            calls_left = None
             model: ChatModel = (Scripted(offline.plan_for(args.release, q, index))
                                 if args.offline or llm is None else llm)
             conversation = f"{args.release}-{session}-r{index // len(QUESTIONS)}"
@@ -326,8 +348,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             done += 1
             errors += result.error is not None
             print(_summary(index, q.qid, result, hook))
-            if result.error and result.error.split(":", 1)[0] in ACCOUNT_REFUSALS:
+            code = (result.error or "").split(":", 1)[0]
+            if code in ACCOUNT_REFUSALS:
                 refused = result.error
+                break
+            if code in PROVIDER_BUSY:
+                busy = result.error
                 break
     except KeyboardInterrupt:
         print(f"\ninterrupted after {done} runs. Resume with: "
@@ -344,6 +370,21 @@ def main(argv: Sequence[str] | None = None) -> int:
     # infrastructure, labelled (spec 14.6): connections that had to be reopened
     print(f"network: {tools.connect_retries} connection retries (GitHub), "
           f"{getattr(llm, 'connect_retries', 0)} (model)")
+    waited, wait_s = getattr(llm, "refusals_waited", 0), getattr(llm, "refusal_wait_s", 0.0)
+    if waited:
+        print(f"provider: {waited} model calls refused for capacity (HTTP 429) and waited out "
+              f"({wait_s:.0f}s in all), each then served")
+    resume = f"--offset {args.offset + done} --append (or --resume)"
+    if calls_left is not None:
+        print(f"\nstopped before run {args.offset + done + 1}: {calls_left} free model calls "
+              f"left today, and a run can need {args.max_steps}. OpenRouter's free-model cap "
+              f"resets at 00:00 UTC (05:30 IST). Resume then with: {resume}", file=sys.stderr)
+        return EX_TEMPFAIL
+    if busy is not None:
+        print(f"\nstopped: the model provider kept refusing the call ({busy[:200]}). That is "
+              f"the provider's capacity, not the agent; run {args.offset + done} is in the log "
+              f"as a provider crash. Resume later with: {resume}", file=sys.stderr)
+        return EX_TEMPFAIL
     if refused is not None:
         print(f"\nstopped: the model provider refused the call ({refused[:200]}). That is the "
               f"account (credit or key), not the agent; run {done} is in the log as a provider "
@@ -351,6 +392,12 @@ def main(argv: Sequence[str] | None = None) -> int:
               "fresh folder.", file=sys.stderr)
         return 1
     return 0 if done == runs else 130
+
+
+def free_calls_left(llm: Any) -> int | None:
+    """Today's free-model calls left, for a model client that can tell (llm.py), else None."""
+    read = getattr(llm, "free_calls_left", None)
+    return read() if callable(read) else None
 
 
 def _shown(path: Path) -> Path:

@@ -17,6 +17,7 @@ trouble stays visible and labelled rather than hidden.
 
 from __future__ import annotations
 
+import threading
 import time
 from collections.abc import Callable
 
@@ -25,7 +26,30 @@ import httpx
 CONNECT_ATTEMPTS = 5                 # 1 try + 4 repeats: a 30% drop rate → 0.24% still fail
 BACKOFF_S = 0.5                      # waits 0.5, 1.0, 1.5, 2.0 s between attempts
 ATTR_CONNECT_RETRIES = "repo_scout.connect_retries"
+# model calls the provider refused for capacity (HTTP 429) and that were waited out (llm.py)
+ATTR_REFUSALS_WAITED = "repo_scout.refusals_waited"
 CONNECT_ERRORS = (httpx.ConnectError, httpx.ConnectTimeout)
+
+
+class Pacer:
+    """Token bucket with one token: at most one call per ``interval`` seconds, across threads.
+    GitHub's search limit (tools.py) and OpenRouter's free-model limit (llm.py) use it."""
+
+    def __init__(self, interval: float, clock: Callable[[], float] = time.monotonic,
+                 sleep: Callable[[float], None] = time.sleep) -> None:
+        self.interval = interval
+        self._next = 0.0
+        self._lock = threading.Lock()
+        self._clock, self._sleep = clock, sleep
+
+    def wait(self) -> float:
+        with self._lock:
+            now = self._clock()
+            delay = max(0.0, self._next - now)
+            if delay:
+                self._sleep(delay)
+            self._next = max(now, self._next) + self.interval
+            return delay
 
 
 def send(request: Callable[[], httpx.Response], *, attempts: int = CONNECT_ATTEMPTS,

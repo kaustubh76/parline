@@ -606,3 +606,78 @@ def test_other_model_errors_do_not_stop_the_collection(sandbox, monkeypatch, sen
                         lambda: httpx.MockTransport(real.handle_request))
     assert run_mod.main(["--release", "v3", "--fake-github", "--runs", "3"]) == 0
     assert len((sandbox / "out" / "wiring-llm" / "runs.jsonl").read_text().splitlines()) == 3
+
+
+def _stand_in(monkeypatch, replies, calls_left=None):
+    """The real-model wiring check with a scripted model in place of OpenRouter. ``calls_left``:
+    what ``free_calls_left()`` answers before each run (a free model), or None (a paid one)."""
+    import httpx
+    monkeypatch.setenv("SENTRY_DSN", MAIN)
+    monkeypatch.setenv("SENTRY_DSN_WIRING", WIRING)
+    left = list(calls_left) if calls_left is not None else None
+
+    class StandIn(Scripted):
+        def __init__(self):
+            super().__init__(list(replies), provider="openrouter")
+
+        def free_calls_left(self):
+            return None if left is None else left.pop(0)
+
+        def close(self):
+            pass
+
+    real = run_mod.offline.github_transport()
+    monkeypatch.setattr(run_mod, "OpenAICompatible", StandIn)
+    monkeypatch.setattr(run_mod.offline, "github_transport",
+                        lambda: httpx.MockTransport(real.handle_request))
+
+
+def test_a_provider_that_stays_busy_stops_the_collection(sandbox, monkeypatch, sent, capsys):
+    """A 429 that outlasted llm.py's waits: the next run would be refused too. One crash is
+    logged (the run it hit), then the runner stops with the command to resume (exit 75)."""
+    from agents.repo_scout.llm import LLMError
+    _stand_in(monkeypatch, [LLMError("HTTP429", "model endpoint returned 429 (still refused "
+                                                "after 5 waits): rate-limited upstream")] * 5)
+    assert run_mod.main(["--release", "v3", "--fake-github", "--runs", "5"]) == run_mod.EX_TEMPFAIL
+    assert len((sandbox / "out" / "wiring-llm" / "runs.jsonl").read_text().splitlines()) == 1
+    err = capsys.readouterr().err
+    assert "kept refusing" in err and "not the agent" in err and "--offset 1 --append" in err
+
+
+def test_the_daily_free_cap_stops_before_a_run_it_would_cut_off(sandbox, monkeypatch, sent,
+                                                                capsys):
+    """43 then 9 calls left: two runs (a run can make up to --max-steps 8 calls). Then 7:
+    stop before the third, so no run is left half done and logged as the agent's failure."""
+    q = run_mod.schedule(3, 0)
+    plans = [step for i, x in enumerate(q) for step in plan_for("v3", x, i)]
+    _stand_in(monkeypatch, plans, calls_left=[43, 9, 7])
+    assert run_mod.main(["--release", "v3", "--fake-github", "--runs", "3"]) == run_mod.EX_TEMPFAIL
+    rows = (sandbox / "out" / "wiring-llm" / "runs.jsonl").read_text().splitlines()
+    assert len(rows) == 2 and all(json.loads(r)["verdict"] for r in rows)
+    err = capsys.readouterr().err
+    assert "stopped before run 3: 7 free model calls left today" in err
+    assert "00:00 UTC (05:30 IST)" in err and "--offset 2 --append" in err
+
+
+def test_a_paid_model_never_stops_for_the_free_cap(sandbox, monkeypatch, sent):
+    q = run_mod.schedule(2, 0)
+    _stand_in(monkeypatch, [s for i, x in enumerate(q) for s in plan_for("v3", x, i)])
+    assert run_mod.main(["--release", "v3", "--fake-github", "--runs", "2"]) == 0
+
+
+def test_resume_continues_each_release_where_its_log_stops(sandbox, monkeypatch, sent, capsys):
+    q = run_mod.schedule(3, 0)
+    _stand_in(monkeypatch, [s for i, x in enumerate(q[:2]) for s in plan_for("v3", x, i)])
+    assert run_mod.main(["--release", "v3", "--fake-github", "--runs", "2"]) == 0
+    capsys.readouterr()
+    _stand_in(monkeypatch, plan_for("v3", q[2], 2))
+    assert run_mod.main(["--release", "v3", "--fake-github", "--runs", "1", "--resume"]) == 0
+    out = capsys.readouterr().out
+    assert "1 runs from index 2" in out and f"   3 {q[2].qid}" in out
+    assert len((sandbox / "out" / "wiring-llm" / "runs.jsonl").read_text().splitlines()) == 3
+
+
+def test_resume_refuses_an_explicit_offset(capsys):
+    with pytest.raises(SystemExit):
+        run_mod.parse_args(["--release", "v3", "--resume", "--offset", "4"])
+    assert "--resume sets the offset itself" in capsys.readouterr().err

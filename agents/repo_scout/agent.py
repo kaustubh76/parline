@@ -219,4 +219,6 @@ class RepoScout:
                 span.set_attribute(C.IN_SERVED_BY, r.served_by)
             if r.connect_retries:
                 span.set_attribute(net.ATTR_CONNECT_RETRIES, r.connect_retries)
+            if r.refusals_waited:
+                span.set_attribute(net.ATTR_REFUSALS_WAITED, r.refusals_waited)
         return r
