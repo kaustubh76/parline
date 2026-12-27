@@ -66,8 +66,10 @@ import sentry_sdk
 from sentry_sdk.transport import HttpTransport, Transport
 
 from parline import Parline, ParlineConfig
-from parline.config import FeedConfig, ParConfig, RegressionConfig
+from parline.config import FeedConfig, ParConfig, RegressionConfig, ResolverConfig
 from parline.detect.issues import money
+from parline.pricing.feed import PriceFeed
+from parline.pricing.resolve import Resolver
 
 from . import offline
 from .agent import AGENT_NAME, MAX_STEPS, ChatModel, RepoScout
@@ -290,6 +292,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"model client: {exc}", file=sys.stderr)
         return 1
 
+    if args.live_prices and llm is not None and args.hook == "parline":
+        print(warm_prices(llm.model, out / "prices.json"))
     hook = None
     if args.hook == "parline":
         hook = Parline(ParlineConfig(
@@ -392,6 +396,27 @@ def main(argv: Sequence[str] | None = None) -> int:
               "fresh folder.", file=sys.stderr)
         return 1
     return 0 if done == runs else 130
+
+
+def warm_prices(model: str, cache: Path, transport: Any = None) -> str:
+    """With --live-prices: fetch the live quote for the run's model before the first run and
+    save it to the hook's price cache, so every call is priced from the same quote. Without
+    it the first calls would get the snapshot's price while the live fetch is in flight. A
+    free model is priced as the paid model of its name (pricing/resolve.py). Returns a line
+    for the console; a failed fetch leaves the snapshot price, and says so."""
+    feed = PriceFeed(FeedConfig(live=True, cache_path=str(cache)))
+    feed._transport = transport                      # the feed's documented test seam
+    match = Resolver(feed.model_ids(), feed.hf_index(), ResolverConfig()).resolve(model)
+    if match is None:
+        return f"prices: {model} is not in the price catalog; its calls stay unpriced"
+    started = time.time()
+    feed.refresh([match.model_id], wait=True)
+    fetched, quote = feed.fetched_at(match.model_id), feed.quote(match.model_id)
+    if quote is None or fetched is None or fetched < started:
+        return (f"prices: the live fetch for {match.model_id} failed; its calls are priced "
+                "from the bundled snapshot")
+    return (f"prices: live, {match.model_id} at the market of {len(quote.venues)} hosts "
+            f"({quote.asof}), saved to {_shown(cache)}")
 
 
 def free_calls_left(llm: Any) -> int | None:

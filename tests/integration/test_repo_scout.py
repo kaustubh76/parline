@@ -681,3 +681,36 @@ def test_resume_refuses_an_explicit_offset(capsys):
     with pytest.raises(SystemExit):
         run_mod.parse_args(["--release", "v3", "--resume", "--offset", "4"])
     assert "--resume sets the offset itself" in capsys.readouterr().err
+
+
+def _endpoints(n):
+    import httpx
+    body = {"data": {"id": "nvidia/nemotron-3.5-lightning", "endpoints": [
+        {"provider_name": f"Host{i}", "tag": f"host{i}", "quantization": "bf16",
+         "pricing": {"prompt": f"0.0000000{2 + i}", "completion": "0.0000001"},
+         "uptime_last_30m": 100} for i in range(n)]}}
+    return httpx.MockTransport(lambda request: httpx.Response(200, json=body))
+
+
+def test_live_prices_are_fetched_before_the_first_run(tmp_path):
+    """A free model is priced as its paid namesake, from one quote fetched up front and saved
+    where the hook's price feed reads it."""
+    from parline.config import FeedConfig
+    from parline.pricing.feed import PriceFeed
+    cache = tmp_path / "prices.json"
+    line = run_mod.warm_prices("nvidia/nemotron-3.5-lightning:free", cache, _endpoints(5))
+    assert "live, nvidia/nemotron-3.5-lightning at the market of 5 hosts" in line
+    hook_feed = PriceFeed(FeedConfig(live=True, cache_path=str(cache)))   # as the hook builds it
+    assert len(hook_feed.quote("nvidia/nemotron-3.5-lightning").venues) == 5
+
+
+def test_a_failed_price_fetch_says_the_snapshot_is_used(tmp_path):
+    import httpx
+    down = httpx.MockTransport(lambda request: httpx.Response(503))
+    line = run_mod.warm_prices("nvidia/nemotron-3.5-lightning:free", tmp_path / "p.json", down)
+    assert "failed" in line and "bundled snapshot" in line
+
+
+def test_an_unknown_model_is_said_to_stay_unpriced(tmp_path):
+    line = run_mod.warm_prices("acme/house-model-v9", tmp_path / "p.json", _endpoints(1))
+    assert "not in the price catalog" in line
