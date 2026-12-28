@@ -1,0 +1,265 @@
+{
+ "project": "acr-rm/parline",
+ "environment": "challenge",
+ "log": "out/runs.jsonl",
+ "window_utc": "2026-12-27T06:58:37Z..2026-12-27T07:21:21Z",
+ "checked_at": "2026-12-27T07:07:11+00:00",
+ "checks": [
+  {
+   "name": "runs repo-scout@v1 / far_over_par",
+   "ok": true,
+   "local": 1,
+   "sentry": 1,
+   "note": ""
+  },
+  {
+   "name": "runs repo-scout@v1 / no_par_yet",
+   "ok": true,
+   "local": 1,
+   "sentry": 1,
+   "note": ""
+  },
+  {
+   "name": "runs repo-scout@v1 / on_par",
+   "ok": true,
+   "local": 2,
+   "sentry": 2,
+   "note": ""
+  },
+  {
+   "name": "runs repo-scout@v2 / far_over_par",
+   "ok": true,
+   "local": 1,
+   "sentry": 1,
+   "note": ""
+  },
+  {
+   "name": "runs repo-scout@v2 / over_par",
+   "ok": true,
+   "local": 3,
+   "sentry": 3,
+   "note": ""
+  },
+  {
+   "name": "runs repo-scout@v3 / far_over_par",
+   "ok": true,
+   "local": 1,
+   "sentry": 1,
+   "note": ""
+  },
+  {
+   "name": "runs repo-scout@v3 / on_par",
+   "ok": true,
+   "local": 2,
+   "sentry": 2,
+   "note": ""
+  },
+  {
+   "name": "runs repo-scout@v3 / over_par",
+   "ok": true,
+   "local": 1,
+   "sentry": 1,
+   "note": ""
+  },
+  {
+   "name": "sum repo-scout@v1 / parline.c.bloat",
+   "ok": true,
+   "local": 1.2883e-05,
+   "sentry": 1.2883e-05,
+   "note": ""
+  },
+  {
+   "name": "sum repo-scout@v1 / parline.c.detour",
+   "ok": true,
+   "local": 1.7625e-05,
+   "sentry": 1.7625e-05,
+   "note": ""
+  },
+  {
+   "name": "sum repo-scout@v1 / parline.c.failure",
+   "ok": true,
+   "local": 0.0,
+   "sentry": 0.0,
+   "note": ""
+  },
+  {
+   "name": "sum repo-scout@v1 / parline.c.provider",
+   "ok": true,
+   "local": 0.0,
+   "sentry": 0.0,
+   "note": ""
+  },
+  {
+   "name": "sum repo-scout@v1 / parline.c.waste",
+   "ok": true,
+   "local": 0.0,
+   "sentry": 0.0,
+   "note": ""
+  },
+  {
+   "name": "sum repo-scout@v1 / parline.cost.actual",
+   "ok": true,
+   "local": 0.0002208,
+   "sentry": 0.0002208,
+   "note": ""
+  },
+  {
+   "name": "sum repo-scout@v2 / parline.c.bloat",
+   "ok": true,
+   "local": 7.9979e-05,
+   "sentry": 7.9979e-05,
+   "note": ""
+  },
+  {
+   "name": "sum repo-scout@v2 / parline.c.detour",
+   "ok": true,
+   "local": 0.000127229,
+   "sentry": 0.000127229,
+   "note": ""
+  },
+  {
+   "name": "sum repo-scout@v2 / parline.c.failure",
+   "ok": true,
+   "local": 0.0,
+   "sentry": 0.0,
+   "note": ""
+  },
+  {
+   "name": "sum repo-scout@v2 / parline.c.provider",
+   "ok": true,
+   "local": 0.0,
+   "sentry": 0.0,
+   "note": ""
+  },
+  {
+   "name": "sum repo-scout@v2 / parline.c.waste",
+   "ok": true,
+   "local": 0.0,
+   "sentry": 0.0,
+   "note": ""
+  },
+  {
+   "name": "sum repo-scout@v2 / parline.cost.actual",
+   "ok": true,
+   "local": 0.000427532,
+   "sentry": 0.000427532,
+   "note": ""
+  },
+  {
+   "name": "sum repo-scout@v3 / parline.c.bloat",
+   "ok": true,
+   "local": 5.7974e-05,
+   "sentry": 5.7974e-05,
+   "note": ""
+  },
+  {
+   "name": "sum repo-scout@v3 / parline.c.detour",
+   "ok": true,
+   "local": 7.6784e-05,
+   "sentry": 7.6784e-05,
+   "note": ""
+  },
+  {
+   "name": "sum repo-scout@v3 / parline.c.failure",
+   "ok": true,
+   "local": 0.0,
+   "sentry": 0.0,
+   "note": ""
+  },
+  {
+   "name": "sum repo-scout@v3 / parline.c.provider",
+   "ok": true,
+   "local": 0.0,
+   "sentry": 0.0,
+   "note": ""
+  },
+  {
+   "name": "sum repo-scout@v3 / parline.c.waste",
+   "ok": true,
+   "local": 0.0,
+   "sentry": 0.0,
+   "note": ""
+  },
+  {
+   "name": "sum repo-scout@v3 / parline.cost.actual",
+   "ok": true,
+   "local": 0.000438656,
+   "sentry": 0.000438656,
+   "note": ""
+  },
+  {
+   "name": "hidden tool failures",
+   "ok": true,
+   "local": 1,
+   "sentry": 1,
+   "note": "failed outcome, span status ok (Sentry counts these as successes)"
+  },
+  {
+   "name": "blind-spend issue events",
+   "ok": true,
+   "local": 0,
+   "sentry": 0,
+   "note": ""
+  },
+  {
+   "name": "over-par issue events",
+   "ok": true,
+   "local": 2,
+   "sentry": 2,
+   "note": ""
+  },
+  {
+   "name": "conversations listed",
+   "ok": true,
+   "local": 3,
+   "sentry": 3,
+   "note": ""
+  },
+  {
+   "name": "over_par issue PARLINE-3 opens on the run's top span",
+   "ok": true,
+   "local": "span b33b172e7f035a1e",
+   "sentry": "span b33b172e7f035a1e (gen_ai.chat)",
+   "note": "trace f6c5134993854ef9b0312378e59d5f73"
+  }
+ ],
+ "issues": [
+  {
+   "issue": "PARLINE-3",
+   "title": "[repo-scout/release_lookup] 2.7x par: $0.0001 over par, mostly extra turns beyond par",
+   "events": 2
+  }
+ ],
+ "cost_observation": [
+  {
+   "release": "repo-scout@v1",
+   "model_spans": 10,
+   "billed_spans": 0,
+   "sentry_cost": 0.0,
+   "sentry_cost_billed": null,
+   "billed": null,
+   "local_cost_actual": 0.0002208,
+   "verdict": "no billed spans: Sentry's cost is its own estimate"
+  },
+  {
+   "release": "repo-scout@v2",
+   "model_spans": 15,
+   "billed_spans": 0,
+   "sentry_cost": 0.0,
+   "sentry_cost_billed": null,
+   "billed": null,
+   "local_cost_actual": 0.000427532,
+   "verdict": "no billed spans: Sentry's cost is its own estimate"
+  },
+  {
+   "release": "repo-scout@v3",
+   "model_spans": 15,
+   "billed_spans": 0,
+   "sentry_cost": 0.0,
+   "sentry_cost_billed": null,
+   "billed": null,
+   "local_cost_actual": 0.00043865600000000005,
+   "verdict": "no billed spans: Sentry's cost is its own estimate"
+  }
+ ]
+}

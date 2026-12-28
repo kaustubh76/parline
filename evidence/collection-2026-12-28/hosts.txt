@@ -1,0 +1,11 @@
+PARLINE HOST SCORECARD  nvidia/nemotron-3.5-lightning  (24 runs; prices as of 2026-12-20T11:06:43Z)
+
+served hosts (what your runs actually cost)
+  host                    runs  success   spend/run  spend/success
+  Nvidia                    24     100%   $0.000081      $0.000081
+  price per token is not the bill: compare spend/success, not spend/run
+
+market for your token mix (your 24 runs: 68,968 input + 5,785 output tokens)
+  venue                       cost  vs mid  quant    uptime  notes
+  catalog                  $0.0019     +0%  -           n/a  cheapest
+  1 venues; mid $0.0019

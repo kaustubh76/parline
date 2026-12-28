@@ -1,0 +1,26 @@
+PARLINE STATEMENT  repo-scout  repo-scout@v1 → repo-scout@v3  (prices as of 2026-12-20T11:06:43Z)
+
+                       repo-scout@v1   repo-scout@v3   change
+runs                               8               8   
+success                     8 (100%)        8 (100%)   success = path not broken
+spend                       $0.00044        $0.00076   over 8 → 8 priced runs
+spend/success              $0.000055       $0.000095   +71%  (90%: +33% to +122%, significant)
+over par (excess)          $0.000055        $0.00015   
+blind share                       0%              0%   (failure + waste) / spend
+median ratio to par      0.88x (n=7)     1.06x (n=8)   
+
+shortfall per priced run    failure      waste     detour      bloat   provider
+  repo-scout@v1             $0.0000    $0.0000−$0.0000041−$0.0000027    $0.0000   (n=8)
+  repo-scout@v3             $0.0000    $0.0000 $0.0000096 $0.0000091    $0.0000   (n=8)
+
+biggest mover         detour +$0.000014/run (n=8 → 8)
+
+by task
+  release_lookup         8 runs 100% ok  $0.000055/success  →   8 runs 100% ok  $0.000095/success   +71%  (90%: +30% to +124%, significant)
+
+top paths in repo-scout@v3 (of 8 runs)
+     6  healthy   pp_6e06249cb3  search_repos:ok > get_latest_release:ok > =>answer
+     1  healthy   pp_b7df66654b  search_repos:okx3-5 > get_latest_release:ok > =>answer
+     1  healthy   pp_6943ae496a  search_repos:okx2 > get_latest_release:ok > =>answer
+
+log: 16 runs compared
